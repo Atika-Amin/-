@@ -177,6 +177,57 @@ CREATE TABLE pharmacist_users (
   UNIQUE KEY uq_pharm_phone (phone),
   UNIQUE KEY uq_pharm_license (license_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE patient_users
+  ADD COLUMN avatar_url VARCHAR(255) NULL AFTER blood_group;
+
+CREATE TABLE IF NOT EXISTS patient_bima (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_id   BIGINT UNSIGNED NOT NULL,
+  provider     VARCHAR(120)    NOT NULL,
+  policy_no    VARCHAR(120)    NOT NULL,
+  status       ENUM('active','inactive','expired','pending','suspended') NOT NULL DEFAULT 'active',
+  valid_till   DATE            NULL,
+  created_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                 ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_bima_patient (patient_id),
+  UNIQUE KEY uq_bima_policy (provider, policy_no),
+  KEY idx_bima_valid_till (valid_till),
+  CONSTRAINT fk_bima_patient
+    FOREIGN KEY (patient_id) REFERENCES patient_users(id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patient_health_history (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_id  BIGINT UNSIGNED NOT NULL,
+  age         TINYINT UNSIGNED      NULL,
+  height_cm   SMALLINT UNSIGNED      NULL,   -- e.g., 140..250
+  weight_kg   DECIMAL(5,2)           NULL,   -- up to 999.99, plenty
+  bp_sys      SMALLINT UNSIGNED      NULL,   -- systolic
+  bp_dia      SMALLINT UNSIGNED      NULL,   -- diastolic
+  bmi         DECIMAL(4,1)           NULL,   -- e.g., 23.4
+  recorded_at TIMESTAMP         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  KEY idx_phh_patient_time (patient_id, recorded_at DESC),
+  KEY idx_phh_patient (patient_id),
+
+  CONSTRAINT fk_phh_patient
+    FOREIGN KEY (patient_id) REFERENCES patient_users(id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+
+  /* Optional sanity checks (comment out if on < 8.0.16) */
+  CONSTRAINT chk_age_range      CHECK (age IS NULL OR (age BETWEEN 0 AND 130)),
+  CONSTRAINT chk_height_range   CHECK (height_cm IS NULL OR (height_cm BETWEEN 30 AND 300)),
+  CONSTRAINT chk_weight_range   CHECK (weight_kg IS NULL OR (weight_kg BETWEEN 0 AND 500)),
+  CONSTRAINT chk_bp_sys_range   CHECK (bp_sys IS NULL OR (bp_sys BETWEEN 50 AND 300)),
+  CONSTRAINT chk_bp_dia_range   CHECK (bp_dia IS NULL OR (bp_dia BETWEEN 30 AND 200)),
+  CONSTRAINT chk_bmi_range      CHECK (bmi IS NULL OR (bmi BETWEEN 5.0 AND 90.0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 ```
 
 
