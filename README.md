@@ -181,6 +181,25 @@ CREATE TABLE pharmacist_users (
 ALTER TABLE patient_users
   ADD COLUMN avatar_url VARCHAR(255) NULL AFTER blood_group;
 
+ALTER TABLE patient_users
+  ADD COLUMN gender ENUM('male','female','other') NULL AFTER name,
+  ADD COLUMN dob DATE NULL AFTER gender,
+  ADD COLUMN nid VARCHAR(25) NULL AFTER phone,
+  ADD UNIQUE KEY uq_patient_nid (nid);
+
+ALTER TABLE doctor_users
+  ADD COLUMN blood_group ENUM('A+','A-','B+','B-','AB+','AB-','O+','O-') NULL
+  AFTER phone;
+
+ALTER TABLE hospital_users
+  ADD COLUMN registration_no VARCHAR(120) NULL AFTER email,
+  ADD UNIQUE KEY uq_hospital_reg (registration_no);
+
+ALTER TABLE pharmacist_users
+  ADD COLUMN incharge_name VARCHAR(120) NULL AFTER address;
+
+
+
 CREATE TABLE IF NOT EXISTS patient_bima (
   id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   patient_id   BIGINT UNSIGNED NOT NULL,
