@@ -228,6 +228,125 @@ CREATE TABLE IF NOT EXISTS patient_health_history (
   CONSTRAINT chk_bmi_range      CHECK (bmi IS NULL OR (bmi BETWEEN 5.0 AND 90.0))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+ALTER TABLE doctor_users
+  ADD COLUMN avatar_url     VARCHAR(255) NULL AFTER registration_no,
+  ADD COLUMN visiting_hours VARCHAR(120) NULL AFTER avatar_url,
+  ADD COLUMN active         TINYINT(1)  NOT NULL DEFAULT 1 AFTER visiting_hours,
+  ADD COLUMN rating         DECIMAL(3,2) NOT NULL DEFAULT 0.00 AFTER active,
+  ADD COLUMN rating_count   INT NOT NULL DEFAULT 0 AFTER rating;
+
+
+
+-- Appointments a doctor has with patients
+CREATE TABLE IF NOT EXISTS doctor_appointments (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id       BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  scheduled_at    DATETIME NOT NULL,
+  status          ENUM('Pending','Accepted','Declined','Completed','Cancelled') NOT NULL DEFAULT 'Pending',
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (patient_user_id), INDEX (scheduled_at)
+) ENGINE=InnoDB;
+
+-- Reports assigned to the doctor
+CREATE TABLE IF NOT EXISTS doctor_reports (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id  BIGINT UNSIGNED NOT NULL,
+  title      VARCHAR(150) NOT NULL,
+  status     ENUM('Pending','Reviewed','Closed') NOT NULL DEFAULT 'Pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (status)
+) ENGINE=InnoDB;
+
+-- Prescriptions created by doctor
+CREATE TABLE IF NOT EXISTS doctor_prescriptions (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id   BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  diagnosis   VARCHAR(160),
+  status      ENUM('Ongoing','Stopped','Completed') NOT NULL DEFAULT 'Ongoing',
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (patient_user_id), INDEX (status)
+) ENGINE=InnoDB;
+
+-- Emergencies handled by doctor
+CREATE TABLE IF NOT EXISTS doctor_emergencies (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id   BIGINT UNSIGNED NOT NULL,
+  handled_at  DATETIME NOT NULL,
+  notes       VARCHAR(255),
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (handled_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS hospital_doctors (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  phone VARCHAR(20),
+  email VARCHAR(100),
+  active TINYINT(1) DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hospital_patients (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  admitted_at DATETIME,
+  discharged_at DATETIME,
+  ward VARCHAR(50),
+  bed_no VARCHAR(20),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hospital_emergencies (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  patient_name VARCHAR(100),
+  reason VARCHAR(255),
+  status ENUM('incoming','active','closed') DEFAULT 'incoming',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hospital_prescriptions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  patient_name VARCHAR(100),
+  drug VARCHAR(255),
+  note TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+
+
+-- Ensure both tables use InnoDB
+ALTER TABLE hospital_patients ENGINE=InnoDB;
+ALTER TABLE patient_users ENGINE=InnoDB;
+
+-- 1) Add patient_user_id + index + FK (nullable for now)
+ALTER TABLE hospital_patients
+  ADD COLUMN patient_user_id BIGINT UNSIGNED NULL AFTER hospital_id,
+  ADD INDEX idx_hp_patient (patient_user_id),
+  ADD CONSTRAINT fk_hp_patient
+    FOREIGN KEY (patient_user_id) REFERENCES patient_users(id)
+    ON UPDATE CASCADE
+    ON DELETE RESTRICT;
+
+-- (Optional) If you'd like admitted_at to default to NOW() for new rows:
+ALTER TABLE hospital_patients
+  MODIFY admitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+-- (Optional) Useful filters
+CREATE INDEX idx_hp_hospital_active ON hospital_patients (hospital_id, discharged_at);
+CREATE INDEX idx_hp_admitted_at ON hospital_patients (admitted_at);
+
+
+ALTER TABLE hospital_doctors
+  ADD UNIQUE KEY uniq_hospital_email (hospital_id, email);
+-- OR, if you prefer phone:
+-- ALTER TABLE hospital_doctors ADD UNIQUE KEY uniq_hospital_phone (hospital_id, phone);
+
 ```
 
 
