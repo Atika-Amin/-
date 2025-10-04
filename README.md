@@ -366,6 +366,57 @@ ALTER TABLE hospital_doctors
 -- OR, if you prefer phone:
 -- ALTER TABLE hospital_doctors ADD UNIQUE KEY uniq_hospital_phone (hospital_id, phone);
 
+-- 1) Link (invite) table
+CREATE TABLE IF NOT EXISTS hospital_doctor_links (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  doctor_user_id INT NOT NULL,
+  status ENUM('pending','accepted','declined','cancelled') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_hosp_doc (hospital_id, doctor_user_id)
+);
+
+-- 2) Notifications (generic)
+CREATE TABLE IF NOT EXISTS notifications (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_type ENUM('doctor','hospital') NOT NULL,
+  user_id INT NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  body VARCHAR(500) DEFAULT NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
+CREATE TABLE IF NOT EXISTS hospital_doctor_invites (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  doctor_user_id INT NOT NULL,
+  message VARCHAR(255) NULL,
+  status ENUM('pending','accepted','declined') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NULL DEFAULT NULL
+);
+
+CREATE INDEX idx_hdi_hospital ON hospital_doctor_invites(hospital_id);
+CREATE INDEX idx_hdi_doctor ON hospital_doctor_invites(doctor_user_id);
+CREATE INDEX idx_hdi_status ON hospital_doctor_invites(status);
+
+
+-- doctor_hospital_invites: who invited whom and whether accepted
+CREATE TABLE IF NOT EXISTS doctor_hospital_invites (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  doctor_user_id INT NOT NULL,
+  status ENUM('Pending','Accepted','Declined') DEFAULT 'Pending',
+  message VARCHAR(255) DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  responded_at TIMESTAMP NULL DEFAULT NULL,
+  UNIQUE KEY uniq_pending (hospital_id, doctor_user_id, status) -- 1 pending per pair
+);
+
+
 ```
 
 
