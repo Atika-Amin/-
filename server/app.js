@@ -4,9 +4,14 @@ import cors from "cors";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "url";
+import { createProxyMiddleware } from "http-proxy-middleware";
 
 import authRoutes from "./routes/auth.routes.js";
 import patientRoutes from "./routes/patient.routes.js";
+import hospitalRoutes from "./routes/hospital.routes.js";
+import doctorRoutes from "./routes/doctor.routes.js";
+import linkingRoutes from "./routes/linking.routes.js";
+import chatbotRoutes from "./routes/bot.routes.js";
 
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
@@ -24,9 +29,191 @@ app.use("/uploads", express.static(UPLOADS_ROOT));
 // Health
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
-// Routes
+// -------- Proxy to FastAPI chatbot (http://127.0.0.1:5001) --------
+const FA = "http://127.0.0.1:8000";
+
+// tiny helper for consistent logs
+function logProxy(label, reqOrPath, extra) {
+  if (typeof reqOrPath === "string") {
+    console.log(`[PROXY:${label}] -> ${reqOrPath}`, extra ? extra : "");
+  } else {
+    console.log(`[PROXY:${label}] ${reqOrPath.method} ${reqOrPath.originalUrl}`);
+  }
+}
+
+const commonProxyOpts = {
+  target: FA,
+  changeOrigin: true,
+  xfwd: true,
+  ws: true,
+  logLevel: "debug",
+  proxyTimeout: 120000,
+  timeout: 120000,
+  onProxyReq(proxyReq, req) {
+    logProxy("req", req);
+    logProxy("fwd-path", proxyReq.path);
+    if (req.headers["content-type"]) {
+      console.log("  content-type:", req.headers["content-type"]);
+    }
+
+    // ---------- ADDED: forward JSON / urlencoded body to FastAPI ----------
+    try {
+      const method = (req.method || "GET").toUpperCase();
+      const ct = (req.headers["content-type"] || "").toLowerCase();
+      const hasBody = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+
+      if (hasBody && req.body && typeof req.body === "object") {
+        let bodyData = null;
+
+        if (ct.includes("application/json")) {
+          bodyData = JSON.stringify(req.body);
+          proxyReq.setHeader("Content-Type", "application/json");
+        } else if (ct.includes("application/x-www-form-urlencoded")) {
+          bodyData = new URLSearchParams(req.body).toString();
+          proxyReq.setHeader("Content-Type", "application/x-www-form-urlencoded");
+        }
+
+        if (bodyData != null) {
+          proxyReq.setHeader("Content-Length", Buffer.byteLength(bodyData));
+          proxyReq.write(bodyData);
+        }
+      }
+    } catch (e) {
+      console.warn("[PROXY:onProxyReq] body forward skipped:", e.message);
+    }
+    // ---------------------------------------------------------------------
+  },
+  onProxyRes(proxyRes, req) {
+    console.log(
+      `[PROXY:res] ${req.method} ${req.originalUrl} -> ${proxyRes.statusCode}  (upstream ct: ${proxyRes.headers["content-type"]})`
+    );
+  },
+  onError(err, req) {
+    console.error("[PROXY:error]", err.message, "| for", req.method, req.originalUrl);
+  },
+};
+
+// 🚧 Guard against accidental /upload posts from the UI
+app.post("/upload", (req, res) => {
+  console.warn("[EXPRESS] Unexpected POST /upload from", req.headers.referer || "(no referer)");
+  return res.status(410).json({
+    ok: false,
+    error: "Wrong endpoint. Use POST /api/prescription/upload",
+  });
+});
+
+// Also protect accidental root form submissions
+app.post("/", (req, res) => {
+  console.warn("[EXPRESS] Unexpected POST / from", req.headers.referer || "(no referer)");
+  return res.status(410).json({ ok: false, error: "No POST / here. Use proper API route." });
+});
+
+// EXACT upload endpoint: do not rewrite the path at all
+app.post(
+  "/api/prescription/upload",
+  createProxyMiddleware({
+    target: FA,
+    changeOrigin: true,
+    xfwd: true,
+    logLevel: "debug",
+    proxyTimeout: 120000,
+    timeout: 120000,
+    pathRewrite: (path) => path, // keep /api/prescription/upload exactly
+    onProxyReq(proxyReq, req) {
+      console.log("[PROXY:upload>req]", req.method, req.originalUrl, "->", proxyReq.path);
+      // multipart must pass through untouched; do not use body parsers here
+      console.log("  content-type:", req.headers["content-type"]);
+    },
+    onProxyRes(proxyRes, req) {
+      console.log("[PROXY:upload<res]", req.method, req.originalUrl, "->", proxyRes.statusCode);
+    },
+    onError(err, req) {
+      console.error("[PROXY:upload:error]", err.message, "|", req.method, req.originalUrl);
+    },
+  })
+);
+
+
+
+// // Bot core (these DO need rewrites)
+// app.use(
+//   "/api/bot",
+//   createProxyMiddleware({
+//     ...commonProxyOpts,
+//     pathRewrite: (path) => path.replace(/^\/api\/bot$/, "/"),
+//   })
+// );
+
+// app.use(
+//   "/api/chat",
+//   createProxyMiddleware({
+//     ...commonProxyOpts,
+//     pathRewrite: (path) => path.replace(/^\/api\/chat/, "/chat"),
+//   })
+// );
+
+// app.use(
+//   "/api/reset",
+//   createProxyMiddleware({
+//     ...commonProxyOpts,
+//     pathRewrite: (path) => path.replace(/^\/api\/reset/, "/reset"),
+//   })
+// );
+
+// ✅ Medicine/OCR: DO NOT rewrite the path at all.
+// ✅ Medicine/OCR: keep FULL path for FastAPI
+app.use(
+  "/api/prescription",
+  createProxyMiddleware({
+    ...commonProxyOpts,
+    pathRewrite: (path) => `/api/prescription${path}`, // "/upload" -> "/api/prescription/upload"
+  })
+);
+
+app.use(
+  "/api/medicine",
+  createProxyMiddleware({
+    ...commonProxyOpts,
+    pathRewrite: (path /* e.g. "/search" */, req) => `/api/medicine${path}`,
+  })
+);
+
+app.use(
+  "/api/med",
+  createProxyMiddleware({
+    ...commonProxyOpts,
+    pathRewrite: (path) => `/api/med${path}`, // "/search" -> "/api/med/search"
+  })
+);
+
+// Optional: /ai/* -> FastAPI root (so /ai/chat -> /chat)
+app.use(
+  "/ai",
+  createProxyMiddleware({
+    ...commonProxyOpts,
+    pathRewrite: (path) => path.replace(/^\/ai/, ""),
+  })
+);
+
+// Simple request logger for any leftover /api routes
+app.use("/api", (req, _res, next) => {
+  console.log(`[EXPRESS] ${req.method} ${req.originalUrl}`);
+  next();
+});
+
+
+// -------- App routes (Node services) --------
 app.use("/api", authRoutes);
 app.use("/api", patientRoutes);
+app.use("/api", hospitalRoutes);
+app.use("/api", doctorRoutes);
+app.use("/api", linkingRoutes);
+app.use("/api", chatbotRoutes);
+
+// JSON 404 for unknown /api routes
+app.use("/api", (req, res) => {
+  res.status(404).json({ ok: false, error: `Not found: ${req.method} ${req.originalUrl}` });
+});
 
 // Multer + generic error handler
 app.use((err, _req, res, next) => {

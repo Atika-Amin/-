@@ -10,36 +10,49 @@ export const loginSchema = z.object({
 // Per-role payloads (mirror your placeholders)
 export const patientReg = z.object({
   name: z.string().min(2),
-  phone: z.string().min(6),
+  phone: z.string().min(6).regex(/^[0-9+\-()\s]+$/, "Invalid phone"),
   email: z.string().email(),
   address: z.string().min(2),
   blood_group: z.enum(["A+","A-","B+","B-","AB+","AB-","O+","O-"]),
+  // 👇 new, all optional (safe for existing clients/rows)
+  gender: z.enum(["male","female","other"]).optional(),
+  dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date (YYYY-MM-DD)").optional(),
+  nid: z.string().regex(/^[0-9]{8,25}$/, "Invalid NID (8–25 digits)").optional(),
+
   password: z.string().min(6),
   confirm_password: z.string().min(6)
 }).refine(d=>d.password===d.confirm_password,{path:["confirm_password"],message:"Passwords do not match"});
 
+
 export const doctorReg = z.object({
   name: z.string().min(2),
-  phone: z.string().min(6),
+  phone: z.string().min(6).regex(/^[0-9+\-()\s]+$/, "Invalid phone"),
   email: z.string().email(),
   address: z.string().min(2),
   degree: z.string().min(2),
   specialization: z.string().min(2),
   registration_no: z.string().min(2),
+  blood_group: z.enum(["A+","A-","B+","B-","AB+","AB-","O+","O-"]).optional(),
   password: z.string().min(6),
   confirm_password: z.string().min(6)
 }).refine(d=>d.password===d.confirm_password,{path:["confirm_password"],message:"Passwords do not match"});
 
+
 export const hospitalReg = z.object({
   name: z.string().min(2),
-  phone: z.string().min(6),
+  phone: z.string().min(6).regex(/^[0-9+\-()\s]+$/, "Invalid phone"),
   email: z.string().email(),
   address: z.string().min(2),
-  hospital_type: z.string().min(3), // "government" | "private" | "clinic" (free text per your schema)
-  bed_number: z.coerce.number().int().nonnegative(),
+  hospital_type: z.enum(["Private","Govt","Clinic"]),
+  registration_no: z.string().min(2).optional(),
   password: z.string().min(6),
-  confirm_password: z.string().min(6)
-}).refine(d=>d.password===d.confirm_password,{path:["confirm_password"],message:"Passwords do not match"});
+  confirm_password: z.string().min(6),
+}).refine(d => d.password === d.confirm_password, {
+  path: ["confirm_password"],
+  message: "Passwords do not match",
+});
+
+
 
 export const pharmacistReg = z.object({
   name: z.string().min(2),
@@ -47,9 +60,13 @@ export const pharmacistReg = z.object({
   email: z.string().email(),
   address: z.string().min(2),
   license_no: z.string().min(2),
+  incharge_name: z.string().min(2).optional(), // optional UI field
   password: z.string().min(6),
   confirm_password: z.string().min(6)
-}).refine(d=>d.password===d.confirm_password,{path:["confirm_password"],message:"Passwords do not match"});
+}).refine(d => d.password === d.confirm_password, {
+  path: ["confirm_password"],
+  message: "Passwords do not match"
+});
 
 export const healthSnapshot = z.object({
   age: z.number().int().min(0).max(150).nullable().optional(),

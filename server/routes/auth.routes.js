@@ -25,19 +25,39 @@ const byEmailOrPhone = (table) =>
 // Register: Patient
 router.post("/patient/register", async (req, res) => {
   const parsed = patientReg.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const { name, phone, email, address, blood_group, password } = parsed.data;
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  // ⬇️ include optional fields that your schema already allows
+  const {
+    name,
+    phone,
+    email,
+    address,
+    blood_group,
+    gender = null,   // "male" | "female" | "other" or null
+    dob = null,      // "YYYY-MM-DD" or null
+    nid = null,      // string or null
+    password,
+  } = parsed.data;
 
   try {
     const [exists] = await pool.query(byEmailOrPhone("patient_users"), [email, phone]);
-    if (exists.length) return res.status(409).json({ error: "Email or phone already exists" });
+    if (exists.length) {
+      return res.status(409).json({ error: "Email or phone already exists" });
+    }
 
     const hash = await bcrypt.hash(password, 10);
+
+    // ⬇️ insert the extra columns
     await pool.query(
-      `INSERT INTO patient_users (name, phone, email, address, blood_group, password_hash)
-       VALUES (?,?,?,?,?,?)`,
-      [name, phone, email, address, blood_group, hash]
+      `INSERT INTO patient_users
+        (name, phone, email, address, blood_group, gender, dob, nid, password_hash)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+      [name, phone, email, address, blood_group, gender, dob, nid, hash]
     );
+
     res.status(201).json({ message: "Patient registered" });
   } catch (e) {
     console.error(e);
@@ -45,13 +65,24 @@ router.post("/patient/register", async (req, res) => {
   }
 });
 
+
 // Register: Doctor
 router.post("/doctor/register", async (req, res) => {
   const parsed = doctorReg.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const { name, phone, email, address, degree, specialization, registration_no, password } =
-    parsed.data;
+  const {
+    name,
+    phone,
+    email,
+    address,
+    degree,
+    specialization,
+    registration_no,
+    blood_group, // ← optional
+    password,
+  } = parsed.data;
+
   try {
     const [exists] = await pool.query(byEmailOrPhone("doctor_users"), [email, phone]);
     if (exists.length) return res.status(409).json({ error: "Email or phone already exists" });
@@ -60,14 +91,17 @@ router.post("/doctor/register", async (req, res) => {
       `SELECT id FROM doctor_users WHERE registration_no = ? LIMIT 1`,
       [registration_no]
     );
-    if (regExists.length) return res.status(409).json({ error: "Registration number already exists" });
+    if (regExists.length)
+      return res.status(409).json({ error: "Registration number already exists" });
 
     const hash = await bcrypt.hash(password, 10);
     await pool.query(
-      `INSERT INTO doctor_users (name, phone, email, address, degree, specialization, registration_no, password_hash)
-       VALUES (?,?,?,?,?,?,?,?)`,
-      [name, phone, email, address, degree, specialization, registration_no, hash]
+      `INSERT INTO doctor_users
+        (name, phone, email, address, degree, specialization, registration_no, blood_group, password_hash)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+      [name, phone, email, address, degree, specialization, registration_no, blood_group ?? null, hash]
     );
+
     res.status(201).json({ message: "Doctor registered" });
   } catch (e) {
     console.error(e);
@@ -75,22 +109,48 @@ router.post("/doctor/register", async (req, res) => {
   }
 });
 
-// Register: Hospital
 router.post("/hospital/register", async (req, res) => {
-  const parsed = hospitalReg.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  // ✅ sanitize: ignore any unexpected numeric fields that could coerce to NaN
+  const b = req.body || {};
+  const body = {
+    name: b.name,
+    phone: b.phone,
+    email: b.email,
+    address: b.address,
+    hospital_type: b.hospital_type,
+    registration_no: b.registration_no, // optional
+    password: b.password,
+    confirm_password: b.confirm_password,
+  };
 
-  const { name, phone, email, address, hospital_type, bed_number, password } = parsed.data;
+  const parsed = hospitalReg.safeParse(body);
+  if (!parsed.success) {
+    console.log("ZOD ERR (hospital/register):", JSON.stringify(parsed.error.flatten(), null, 2));
+    return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  const { name, phone, email, address, hospital_type, registration_no, password } = parsed.data;
+
   try {
     const [exists] = await pool.query(byEmailOrPhone("hospital_users"), [email, phone]);
     if (exists.length) return res.status(409).json({ error: "Email or phone already exists" });
 
+    if (registration_no) {
+      const [regExists] = await pool.query(
+        `SELECT id FROM hospital_users WHERE registration_no = ? LIMIT 1`,
+        [registration_no]
+      );
+      if (regExists.length) return res.status(409).json({ error: "Registration number already exists" });
+    }
+
     const hash = await bcrypt.hash(password, 10);
     await pool.query(
-      `INSERT INTO hospital_users (name, phone, email, address, hospital_type, bed_number, password_hash)
+      `INSERT INTO hospital_users
+        (name, phone, email, registration_no, address, hospital_type, password_hash)
        VALUES (?,?,?,?,?,?,?)`,
-      [name, phone, email, address, hospital_type, bed_number, hash]
+      [name, phone, email, registration_no ?? null, address, hospital_type, hash]
     );
+
     res.status(201).json({ message: "Hospital registered" });
   } catch (e) {
     console.error(e);
@@ -98,12 +158,32 @@ router.post("/hospital/register", async (req, res) => {
   }
 });
 
+
+
+
 // Register: Pharmacist
 router.post("/pharmacist/register", async (req, res) => {
   const parsed = pharmacistReg.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const { name, phone, email, address, license_no, password } = parsed.data;
+  // Accept optional incharge_name (not stored — DB doesn't have this column)
+  let {
+    name,
+    phone,
+    email,
+    address,
+    license_no,
+    password,
+    incharge_name, // optional, ignored for DB insert
+  } = parsed.data;
+
+  // Normalize
+  name = String(name).trim();
+  phone = String(phone).trim();
+  email = String(email).trim().toLowerCase();
+  address = String(address).trim();
+  license_no = String(license_no).trim();
+
   try {
     const [exists] = await pool.query(byEmailOrPhone("pharmacist_users"), [email, phone]);
     if (exists.length) return res.status(409).json({ error: "Email or phone already exists" });
@@ -120,12 +200,14 @@ router.post("/pharmacist/register", async (req, res) => {
        VALUES (?,?,?,?,?,?)`,
       [name, phone, email, address, license_no, hash]
     );
+
     res.status(201).json({ message: "Pharmacist registered" });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Server error" });
   }
 });
+
 
 // Login
 router.post("/auth/login", async (req, res) => {
