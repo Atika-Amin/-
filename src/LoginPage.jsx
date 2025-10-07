@@ -1,3 +1,4 @@
+// src/LoginPage.jsx
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -95,58 +96,78 @@ export default function LoginPage() {
       className="h-screen w-screen flex justify-center items-center bg-cover bg-center relative"
       style={{ backgroundImage: "url('/image/background.webp')" }}
     >
-      {/* Blur layer */}
-      <div className="absolute inset-0 backdrop-blur"></div>
+      {/* subtle blur veil (kept your look) */}
+      <div className="absolute inset-0 backdrop-blur" />
 
       <form
         onSubmit={onSubmit}
-        className="bg-[#CAD3D2]/85 rounded-2xl shadow-[0_5px_10px_rgba(0,0,0,0.6)] p-9 h-160 w-140 text-center relative"
+        className="bg-[#CAD3D2]/70 rounded-2xl shadow-[0_5px_10px_rgba(0,0,0,0.6)] p-8 h-162 w-140 text-center relative
+                   border border-white/30 backdrop-blur-sm" // ← soft glass edge
       >
         <h1 className="text-5xl font-bold text-[#155C7F] mb-1">
           আপনাকে স্বাগতম
         </h1>
-        <p className="text-lg text-[#3B5C6F] mb-7">
+        <p className="text-lg text-[#3B5C6F] mb-4">
           আপনার স্বাস্থ্যের ডিজিটাল সহায়
         </p>
 
-        <input
-          name="identifier"
-          type="text"
-          placeholder="ইমেইল বা ফোন নম্বর"
-          value={form.identifier}
-          onChange={onChange}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
+        {/* ---- labels added (minimal change, same theme) ---- */}
+        <div className="text-left mb-2">
+          <label className="block text-[#155C7F] font-semibold mb-1">
+            নাম বা ইমেইল :
+          </label>
+          <input
+            name="identifier"
+            type="text"
+            placeholder="ব্যবহারকারীর নাম অথবা ইমেইল"
+            value={form.identifier}
+            onChange={onChange}
+            autoComplete="username"
+            className="w-full h-13 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+          />
+        </div>
 
-        <select
-          name="role"
-          value={form.role}
-          onChange={onChange}
-          required
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 px-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        >
-          <option value="" disabled className="text-gray-500">
-            আপনার প্রয়োজন অনুযায়ী রোল নির্বাচন করুন
-          </option>
-          <option value="patient">Patient</option>
-          <option value="doctor">Doctor</option>
-          <option value="hospital">Hospital</option>
-          <option value="pharmacist">Pharmacist</option>
-        </select>
+        <div className="text-left mb-2">
+          <label className="block text-[#155C7F] font-semibold mb-1">
+            রোল নির্বাচন :
+          </label>
+          <select
+            name="role"
+            value={form.role}
+            onChange={onChange}
+            required
+            className="w-full h-13 text-lg bg-[#F7F7F7] px-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+          >
+            <option value="" disabled className="text-gray-500">
+              আপনার প্রয়োজন অনুযায়ী রোল নির্বাচন করুন
+            </option>
+            <option value="patient">Patient</option>
+            <option value="doctor">Doctor</option>
+            <option value="hospital">Hospital</option>
+            <option value="pharmacist">Pharmacist</option>
+          </select>
+        </div>
 
-        <input
-          name="password"
-          type="password"
-          placeholder="আপনার পাসওয়ার্ড দিন"
-          value={form.password}
-          onChange={onChange}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-4 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
+        <div className="text-left mb-5">
+          <label className="block text-[#155C7F] font-semibold mb-1">
+            পাসওয়ার্ড :
+          </label>
+          <input
+            name="password"
+            type="password"
+            placeholder="আপনার পাসওয়ার্ড দিন"
+            value={form.password}
+            onChange={onChange}
+            autoComplete="current-password"
+            className="w-full h-13 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+          />
+        </div>
+        {/* ---- /labels added ---- */}
 
         <button
           type="submit"
           disabled={loading}
-          className="w-full h-17 text-xl bg-[#155C7F] text-white py-3 rounded-lg font-semibold hover:bg-[#00214D] transition mb-4 disabled:opacity-60"
+          className="w-full h-16 text-xl bg-[#155C7F] text-white py-3 rounded-lg font-semibold hover:bg-[#00214D] transition mb-4 disabled:opacity-60"
         >
           {loading ? "সাইন ইন হচ্ছে..." : "আপনার একাউন্টে প্রবেশ করুন"}
         </button>

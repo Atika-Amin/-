@@ -92,7 +92,7 @@ export default function LandingPage() {
             আপনার হাতের মুঠোয় <br />
             <span className="text-8xl text-[#155C7F] ">স্বাস্থ্য সহায়তা</span>
           </h1>
-          <p className="mt-4 text-black text-lg">
+          <p className="mt-4 w-140 text-black text-2xl">
             AI ভিত্তিক স্বাস্থ্য পরামর্শ, ডাক্তার খোঁজ ও জরুরি সাহাযতা, যেকোনো
             সময়, যেকোনো জায়গায়
           </p>
@@ -104,10 +104,14 @@ export default function LandingPage() {
               শুরু করুন
             </button>
             <button
-              onClick={() => navigate("/login")}
+              href="#"
+              onClick={(e) => {
+                e.preventDefault(); // stops page from jumping
+                scrollToWhy(); // smooth scroll
+              }}
               className="bg-[#155C7F] text-[#CAD3D2] text-lg px-5 py-2 rounded-full shadow-[0_5px_10px_rgba(0,0,0,0.4)] hover:-translate-y-1 hover:shadow-4xl hover:bg-[#003580] transition duration-300"
             >
-              জরুরি সাহাযতা
+              আরও জানুন
             </button>
           </div>
         </div>

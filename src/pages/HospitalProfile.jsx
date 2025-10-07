@@ -4,14 +4,30 @@ import { useNavigate, useParams } from "react-router-dom";
 
 const API = import.meta.env.VITE_API_BASE || "";
 
+/** Skip duplicate fetches for a short window (handles React 18 dev double-mount). */
+function recentGuard(key, windowMs = 1500) {
+  try {
+    const k = `rf:${key}`;
+    const now = Date.now();
+    const last = Number(sessionStorage.getItem(k) || 0);
+    if (now - last < windowMs) return true;
+    sessionStorage.setItem(k, String(now));
+  } catch {}
+  return false;
+}
+
 export default function HospitalProfile() {
   const navigate = useNavigate();
   const { id } = useParams();
 
   const auth =
-    JSON.parse(localStorage.getItem("auth") || sessionStorage.getItem("auth") || "null") || null;
+    JSON.parse(
+      localStorage.getItem("auth") || sessionStorage.getItem("auth") || "null"
+    ) || null;
   const token = localStorage.getItem("token") || auth?.token || "";
-  const HOSPITAL_ID = id ? Number(id) : auth?.user?.hospital_id || auth?.hospital_id;
+  const HOSPITAL_ID = id
+    ? Number(id)
+    : auth?.user?.hospital_id || auth?.hospital_id;
 
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -36,11 +52,23 @@ export default function HospitalProfile() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
 
+  // redirect if not authed / id missing
   useEffect(() => {
+    if (!token || !HOSPITAL_ID) navigate("/login", { replace: true });
+  }, [token, HOSPITAL_ID, navigate]);
+
+  useEffect(() => {
+    if (!HOSPITAL_ID) return;
+    if (recentGuard(`hospital:profile:${HOSPITAL_ID}`)) return; // 🔒 stop duplicate dev fetch
+    const ac = new AbortController();
+
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     (async () => {
       try {
-        const r = await fetch(`${API}/api/hospital/profile/${HOSPITAL_ID}`, { headers });
+        const r = await fetch(`${API}/api/hospital/profile/${HOSPITAL_ID}`, {
+          headers,
+          signal: ac.signal,
+        });
         const j = await r.json();
         if (!j.ok) throw new Error(j.error || "লোড করা যায়নি");
         setProfile(j.data);
@@ -50,17 +78,21 @@ export default function HospitalProfile() {
           email: j.data.email || "",
           address: j.data.address || "",
           hospital_type: j.data.hospital_type || "",
-          bed_number: j.data.bed_number ?? "",
+          bed_number:
+            j.data.bed_number === null || j.data.bed_number === undefined
+              ? ""
+              : j.data.bed_number,
           active: j.data.active ? 1 : 0,
         });
       } catch (e) {
-        setErr(e.message);
+        if (e.name !== "AbortError") setErr(e.message);
       } finally {
         setLoading(false);
       }
     })();
 
     return () => {
+      ac.abort();
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,7 +100,10 @@ export default function HospitalProfile() {
 
   const onChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setForm((s) => ({ ...s, [name]: type === "checkbox" ? (checked ? 1 : 0) : value }));
+    setForm((s) => ({
+      ...s,
+      [name]: type === "checkbox" ? (checked ? 1 : 0) : value,
+    }));
   };
 
   const authHeaders = {
@@ -111,11 +146,14 @@ export default function HospitalProfile() {
       return;
     }
     try {
-      const r = await fetch(`${API}/api/hospital/profile/${HOSPITAL_ID}/password`, {
-        method: "PATCH",
-        headers: authHeaders,
-        body: JSON.stringify({ new_password: newPwd }),
-      });
+      const r = await fetch(
+        `${API}/api/hospital/profile/${HOSPITAL_ID}/password`,
+        {
+          method: "PATCH",
+          headers: authHeaders,
+          body: JSON.stringify({ new_password: newPwd }),
+        }
+      );
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "পাসওয়ার্ড পরিবর্তন ব্যর্থ");
       setNewPwd("");
@@ -147,11 +185,14 @@ export default function HospitalProfile() {
     const fd = new FormData();
     fd.append("avatar", selectedFile);
     try {
-      const r = await fetch(`${API}/api/hospital/profile/${HOSPITAL_ID}/avatar`, {
-        method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: fd,
-      });
+      const r = await fetch(
+        `${API}/api/hospital/profile/${HOSPITAL_ID}/avatar`,
+        {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: fd,
+        }
+      );
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "আপলোড ব্যর্থ");
       setProfile((p) => ({ ...p, avatar_url: j.avatar_url }));
@@ -174,7 +215,8 @@ export default function HospitalProfile() {
     );
   }
 
-  const avatarSrc = previewUrl || profile?.avatar_url || "/image/avatar-hospital.png";
+  const avatarSrc =
+    previewUrl || profile?.avatar_url || "/image/avatar-hospital.png";
 
   return (
     <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">
@@ -182,7 +224,11 @@ export default function HospitalProfile() {
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
         <div className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <img src="/image/logo1.png" alt="স্বাস্থ্যসহায়" className="h-10 w-9" />
+            <img
+              src="/image/logo1.png"
+              alt="স্বাস্থ্যসহায়"
+              className="h-10 w-9"
+            />
             <span className="font-bold text-3xl">স্বাস্থ্যসহায়</span>
           </div>
           <button
@@ -200,7 +246,11 @@ export default function HospitalProfile() {
           {/* LEFT: avatar + summary */}
           <div className="bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
             <div className="w-40 h-40 mx-auto rounded-full overflow-hidden ring-4 ring-white/60 bg-white">
-              <img src={avatarSrc} alt="" className="w-full h-full object-cover" />
+              <img
+                src={avatarSrc}
+                alt=""
+                className="w-full h-full object-cover"
+              />
             </div>
             <div className="text-center mt-4">
               <div className="text-xl font-bold text-[#0E5F85]">
@@ -228,7 +278,9 @@ export default function HospitalProfile() {
               </div>
               <div className="rounded-2xl bg-white p-3 ring-1 ring-black/10">
                 <div className="text-xs text-[#2C4D5F]">স্ট্যাটাস</div>
-                <div className="font-medium">{form.active ? "সক্রিয়" : "নিষ্ক্রিয়"}</div>
+                <div className="font-medium">
+                  {form.active ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                </div>
               </div>
             </div>
 
@@ -236,7 +288,12 @@ export default function HospitalProfile() {
             <div className="mt-4 flex flex-col sm:flex-row gap-3">
               <label className="flex-1 text-center px-3 py-2 rounded-xl bg-[#0B3D56] text-white hover:bg-[#082e41] cursor-pointer">
                 ছবি নির্বাচন
-                <input type="file" accept="image/*" className="hidden" onChange={onChooseFile} />
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={onChooseFile}
+                />
               </label>
               <button
                 className="flex-1 text-center px-3 py-2 rounded-xl bg-[#1E7AF2] text-white hover:bg-[#1667cf] disabled:opacity-50 disabled:cursor-not-allowed"
@@ -255,11 +312,15 @@ export default function HospitalProfile() {
 
           {/* RIGHT: editable form */}
           <div className="lg:col-span-2 bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
-            <h3 className="text-xl font-bold text-[#0E5F85] mb-4">হাসপাতালের তথ্য</h3>
+            <h3 className="text-xl font-bold text-[#0E5F85] mb-4">
+              হাসপাতালের তথ্য
+            </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm text-[#2C4D5F] mb-1">হাসপাতালের নাম</label>
+                <label className="block text-sm text-[#2C4D5F] mb-1">
+                  হাসপাতালের নাম
+                </label>
                 <input
                   name="name"
                   value={form.name}
@@ -281,7 +342,9 @@ export default function HospitalProfile() {
               </div>
 
               <div>
-                <label className="block text-sm text-[#2C4D5F] mb-1">ইমেইল</label>
+                <label className="block text-sm text-[#2C4D5F] mb-1">
+                  ইমেইল
+                </label>
                 <input
                   name="email"
                   type="email"
@@ -308,7 +371,9 @@ export default function HospitalProfile() {
               </div>
 
               <div>
-                <label className="block text-sm text-[#2C4D5F] mb-1">বেড সংখ্যা</label>
+                <label className="block text-sm text-[#2C4D5F] mb-1">
+                  বেড সংখ্যা
+                </label>
                 <input
                   name="bed_number"
                   value={form.bed_number}
@@ -320,7 +385,9 @@ export default function HospitalProfile() {
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-sm text-[#2C4D5F] mb-1">ঠিকানা</label>
+                <label className="block text-sm text-[#2C4D5F] mb-1">
+                  ঠিকানা
+                </label>
                 <input
                   name="address"
                   value={form.address}
@@ -333,7 +400,12 @@ export default function HospitalProfile() {
 
             <div className="mt-4 flex items-center gap-3">
               <label className="flex items-center gap-2">
-                <input type="checkbox" name="active" checked={!!form.active} onChange={onChange} />
+                <input
+                  type="checkbox"
+                  name="active"
+                  checked={!!form.active}
+                  onChange={onChange}
+                />
                 <span>সক্রিয়</span>
               </label>
               <button
@@ -345,7 +417,9 @@ export default function HospitalProfile() {
             </div>
 
             {/* Password change */}
-            <h3 className="text-xl font-bold text-[#0E5F85] mt-6 mb-3">পাসওয়ার্ড পরিবর্তন</h3>
+            <h3 className="text-xl font-bold text-[#0E5F85] mt-6 mb-3">
+              পাসওয়ার্ড পরিবর্তন
+            </h3>
             <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-4 items-center">
               <input
                 type="password"
@@ -376,13 +450,18 @@ export default function HospitalProfile() {
 
         {/* Optional activity box */}
         <div className="mt-6 bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
-          <h4 className="text-lg font-bold text-[#0E5F85] mb-3">সাম্প্রতিক কার্যকলাপ</h4>
-          <div className="text-sm text-[#2C4D5F]">— (API যুক্ত করলে এখানে দেখাবেন)</div>
+          <h4 className="text-lg font-bold text-[#0E5F85] mb-3">
+            সাম্প্রতিক কার্যকলাপ
+          </h4>
+          <div className="text-sm text-[#2C4D5F]">
+            — (API যুক্ত করলে এখানে দেখাবেন)
+          </div>
         </div>
       </div>
 
       <footer className="bg-[#0B3D56] text-white text-center text-sm py-4 px-4">
-        © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
+        © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত
+        চিকিৎসকের পরামর্শ নিন।
       </footer>
     </div>
   );

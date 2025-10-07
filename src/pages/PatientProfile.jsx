@@ -409,7 +409,9 @@ export default function PatientProfile() {
               alt="স্বাস্থ্যসহায়"
               className="h-10 w-9"
             />
-            <span className="font-bold text-2xl">প্রোফাইল</span>
+            <span className="font-bold text-[#CAD3D2] text-2xl">
+              স্বাস্থ্যসহায়
+            </span>
           </div>
           <button
             onClick={goBack}
@@ -454,13 +456,13 @@ export default function PatientProfile() {
       <div className="w-full py-6">
         <div className="mx-auto max-w-8xl px-24 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Avatar + Account Summary */}
-          <div className="bg-white rounded-3xl p-6 shadow ring-1 ring-black/5">
+          <div className="bg-[#CAD3D2]  rounded-3xl p-6 shadow ring-1 ring-black/5">
             <h3 className="text-lg font-bold text-[#0E5F85] mb-4">
               প্রোফাইল ছবি ও অ্যাকাউন্ট সারাংশ
             </h3>
 
             <div className="flex flex-col items-center gap-4">
-              <div className="w-48 h-48 rounded-full ring-2 ring-[#0E5F85] overflow-hidden bg-[#F2F6F8]">
+              <div className="w-48 h-48 rounded-full  ring-2 ring-[#0E5F85] overflow-hidden bg-[#F2F6F8]">
                 <img
                   src={avatarSrc}
                   className="w-full h-full object-cover"
@@ -478,21 +480,21 @@ export default function PatientProfile() {
                 </div>
 
                 <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-                  <div className="p-3 rounded-xl bg-[#F2F6F8]">
+                  <div className="p-3 rounded-xl bg-[#F2F6F8] shadow ring-1 ring-black/5">
                     <div className="text-[#5B6E7A]">ইমেইল</div>
                     <div className="font-medium break-all">
                       {form.email || "—"}
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F2F6F8]">
+                  <div className="p-3 rounded-xl bg-[#F2F6F8] shadow ring-1 ring-black/5">
                     <div className="text-[#5B6E7A]">ফোন</div>
                     <div className="font-medium">{form.phone || "—"}</div>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F2F6F8]">
+                  <div className="p-3 rounded-xl bg-[#F2F6F8] shadow ring-1 ring-black/5">
                     <div className="text-[#5B6E7A]">রক্তের গ্রুপ</div>
                     <div className="font-medium">{form.blood_group || "—"}</div>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F2F6F8]">
+                  <div className="p-3 rounded-xl bg-[#F2F6F8] shadow ring-1 ring-black/5">
                     <div className="text-[#5B6E7A]">বিমা স্ট্যাটাস</div>
                     <div
                       className={`font-medium ${
@@ -531,7 +533,7 @@ export default function PatientProfile() {
           </div>
 
           {/* Details + Password */}
-          <div className="lg:col-span-2 bg-white rounded-3xl p-6 shadow ring-1 ring-black/5">
+          <div className="lg:col-span-2 bg-[#CAD3D2]  rounded-3xl p-6 shadow ring-1 ring-black/5">
             <h3 className="text-lg font-bold text-[#0E5F85] mb-4">
               ব্যক্তিগত তথ্য
             </h3>
@@ -543,7 +545,7 @@ export default function PatientProfile() {
                   name="name"
                   value={form.name}
                   onChange={onChange}
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                  className="mt-1 w-full bg-white shadow ring-1 ring-black/5 rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
                 />
               </div>
               <div>
@@ -552,7 +554,7 @@ export default function PatientProfile() {
                   name="phone"
                   value={form.phone}
                   onChange={onChange}
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                  className="mt-1 w-full bg-white shadow ring-1 ring-black/5 rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
                 />
               </div>
               <div>
@@ -562,7 +564,7 @@ export default function PatientProfile() {
                   name="email"
                   value={form.email}
                   onChange={onChange}
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                  className="mt-1 w-full bg-white rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
                 />
               </div>
               <div>
@@ -600,7 +602,7 @@ export default function PatientProfile() {
               <button
                 disabled={saving}
                 onClick={saveProfile}
-                className="px-5 py-3 rounded-2xl bg-[#0E5F85] text-white hover:bg-[#0c4f70] disabled:opacity-60"
+                className="px-5 py-3  rounded-2xl bg-[#0E5F85] text-white hover:bg-[#0c4f70] disabled:opacity-60"
               >
                 {saving ? "সেভ হচ্ছে..." : "পরিবর্তন সংরক্ষণ"}
               </button>
@@ -622,7 +624,7 @@ export default function PatientProfile() {
                   onChange={(e) =>
                     setPwd((p) => ({ ...p, current_password: e.target.value }))
                   }
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                  className="mt-1 w-full bg-white rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
                 />
               </div>
               <div>
@@ -635,7 +637,7 @@ export default function PatientProfile() {
                   onChange={(e) =>
                     setPwd((p) => ({ ...p, new_password: e.target.value }))
                   }
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                  className="mt-1 w-full bg-white rounded-xl border border-[#C9D7E0] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
                 />
               </div>
             </div>
@@ -651,7 +653,7 @@ export default function PatientProfile() {
           </div>
 
           {/* Health Summary */}
-          <div className="lg:col-span-2 order-2 lg:order-1 bg-white rounded-3xl p-6 shadow ring-1 ring-black/5">
+          <div className="lg:col-span-2 order-2 lg:order-1 bg-[#CAD3D2]  rounded-3xl p-6 shadow ring-1 ring-black/5">
             <h3 className="text-lg font-bold text-[#0E5F85]">
               স্বাস্থ্য সারাংশ (BMI, BP, Age, Weight, Height)
             </h3>
@@ -804,7 +806,7 @@ export default function PatientProfile() {
           </div>
 
           {/* Bima / Insurance */}
-          <div className="order-1 lg:order-2 bg-white rounded-3xl p-6 shadow ring-1 ring-black/5">
+          <div className="order-1 lg:order-2 bg-[#CAD3D2] rounded-3xl p-6 shadow ring-1 ring-black/5">
             <h3 className="text-lg font-bold text-[#0E5F85]">বিমা তথ্য</h3>
             <div className="mt-4 grid grid-cols-1 gap-4">
               <div>
@@ -815,7 +817,7 @@ export default function PatientProfile() {
                   name="provider"
                   value={bima.provider}
                   onChange={onChangeBima}
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2"
+                  className="mt-1 w-full bg-white rounded-xl border border-[#C9D7E0] px-3 py-2"
                 />
               </div>
               <div>
@@ -824,7 +826,7 @@ export default function PatientProfile() {
                   name="policy_no"
                   value={bima.policy_no}
                   onChange={onChangeBima}
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2"
+                  className="mt-1 w-full bg-white rounded-xl border border-[#C9D7E0] px-3 py-2"
                 />
               </div>
               <div>
@@ -835,9 +837,9 @@ export default function PatientProfile() {
                   onChange={onChangeBima}
                   className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2 bg-white"
                 >
-                  <option value="Active">Active</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Expired">Expired</option>
+                  <option value="Active">সক্রিয়</option>
+                  <option value="Pending">বিচারাধীন</option>
+                  <option value="Expired">মেয়াদ শেষ</option>
                 </select>
               </div>
               <div>
@@ -849,7 +851,7 @@ export default function PatientProfile() {
                   name="valid_till"
                   value={bima.valid_till}
                   onChange={onChangeBima}
-                  className="mt-1 w-full rounded-xl border border-[#C9D7E0] px-3 py-2"
+                  className="mt-1 w-full bg-white rounded-xl border border-[#C9D7E0] px-3 py-2"
                 />
               </div>
             </div>
@@ -866,7 +868,7 @@ export default function PatientProfile() {
           </div>
 
           {/* History Table */}
-          <div className="lg:col-span-3 bg-white rounded-3xl p-6 shadow ring-1 ring-black/5">
+          <div className="lg:col-span-3 bg-[#CAD3D2] rounded-3xl p-6 shadow ring-1 ring-black/5">
             <h3 className="text-lg font-bold text-[#0E5F85] mb-3">
               স্বাস্থ্য ইতিহাস (BMI, BP, Age, Weight, Height)
             </h3>

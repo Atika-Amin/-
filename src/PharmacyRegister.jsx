@@ -16,10 +16,12 @@ export default function PharmacyRegister() {
     password: "",
     confirm_password: "",
   });
+  // UI-only (not posted) to match the mock
+  const [extra, setExtra] = useState({ incharge: "" });
+
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
-  // Clear any previous auth so a new registration doesn't inherit it
   useEffect(() => {
     try {
       localStorage.removeItem("auth");
@@ -32,6 +34,10 @@ export default function PharmacyRegister() {
   const onChange = (e) => {
     const { name, value } = e.target;
     setForm((s) => ({ ...s, [name]: value }));
+  };
+  const onExtraChange = (e) => {
+    const { name, value } = e.target;
+    setExtra((s) => ({ ...s, [name]: value }));
   };
 
   const pickErrorMessage = (data) => {
@@ -49,7 +55,6 @@ export default function PharmacyRegister() {
     e.preventDefault();
     setErr("");
 
-    // quick client validations
     if (!form.license_no.trim()) return setErr("লাইসেন্স নম্বর দিন");
     if (form.password.length < 6)
       return setErr("পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে");
@@ -73,8 +78,6 @@ export default function PharmacyRegister() {
       }
 
       if (!res.ok) throw new Error(pickErrorMessage(data));
-
-      // success -> go to login
       navigate("/login", { replace: true });
     } catch (e) {
       setErr(e.message || "কিছু ভুল হয়েছে");
@@ -93,88 +96,163 @@ export default function PharmacyRegister() {
 
       <form
         onSubmit={onSubmit}
-        className="bg-[#CAD3D2]/85 rounded-2xl shadow-[0_5px_10px_rgba(0,0,0,0.6)] p-9 h-170 w-140 text-center relative"
+        className="bg-[#CAD3D2]/85 rounded-2xl shadow-[0_5px_10px_rgba(0,0,0,0.6)] p-8 w-180 text-center relative"
       >
         <h1 className="text-3xl font-bold text-[#155C7F] mb-5">
-          ফার্মেসির তথ্য দিয়ে রেজিস্ট্রেশন করুন
+          আপনার ফার্মেসির তথ্য দিয়ে রেজিস্ট্রেশন করুন
         </h1>
 
-        <input
-          name="name"
-          type="text"
-          placeholder="ফার্মেসির নাম লিখুন"
-          value={form.name}
-          onChange={onChange}
-          required
-          maxLength={100}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
-        <input
-          name="phone"
-          type="tel"
-          placeholder="ফোন নম্বর লিখুন"
-          value={form.phone}
-          onChange={onChange}
-          required
-          maxLength={20}
-          pattern="[0-9+\-()\s]{6,}"
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
-        <input
-          name="email"
-          type="email"
-          placeholder="ফার্মেসির ইমেইল ঠিকানা লিখুন"
-          value={form.email}
-          onChange={onChange}
-          required
-          maxLength={190}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
-        <input
-          name="address"
-          type="text"
-          placeholder="ফার্মেসির বর্তমান ঠিকানা বা অবস্থান লিখুন"
-          value={form.address}
-          onChange={onChange}
-          required
-          maxLength={255}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
-        <input
-          name="license_no"
-          type="text"
-          placeholder="লাইসেন্স নম্বর লিখুন"
-          value={form.license_no}
-          onChange={onChange}
-          required
-          maxLength={120}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
-        <input
-          name="password"
-          type="password"
-          placeholder="আপনার পাসওয়ার্ড লিখুন"
-          value={form.password}
-          onChange={onChange}
-          required
-          minLength={6}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-3 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
-        <input
-          name="confirm_password"
-          type="password"
-          placeholder="আপনার পাসওয়ার্ড পুনরায় লিখুন"
-          value={form.confirm_password}
-          onChange={onChange}
-          required
-          minLength={6}
-          className="w-full h-14 text-lg bg-[#F7F7F7] mb-5 p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-        />
+        {/* Two-column layout to match the mock */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left">
+          {/* Left column */}
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                ফার্মেসির নাম :
+              </label>
+              <input
+                name="name"
+                type="text"
+                placeholder="ফার্মেসির নাম লিখুন"
+                value={form.name}
+                onChange={onChange}
+                required
+                maxLength={100}
+                disabled={loading}
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                ইমেইল :
+              </label>
+              <input
+                name="email"
+                type="email"
+                placeholder="ফার্মেসির ইমেইল ঠিকানা লিখুন"
+                value={form.email}
+                onChange={onChange}
+                required
+                maxLength={190}
+                disabled={loading}
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                লাইসেন্স নম্বর :
+              </label>
+              <input
+                name="license_no"
+                type="text"
+                placeholder="ফার্মেসির লাইসেন্স নম্বর লিখুন"
+                value={form.license_no}
+                onChange={onChange}
+                required
+                maxLength={120}
+                disabled={loading}
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                পাসওয়ার্ড :
+              </label>
+              <input
+                name="password"
+                type="password"
+                placeholder="পাসওয়ার্ড লিখুন"
+                value={form.password}
+                onChange={onChange}
+                required
+                minLength={6}
+                disabled={loading}
+                autoComplete="new-password"
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+          </div>
+
+          {/* Right column */}
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                ফোন নম্বর :
+              </label>
+              <input
+                name="phone"
+                type="tel"
+                placeholder="ফোন নম্বর লিখুন"
+                value={form.phone}
+                onChange={onChange}
+                required
+                maxLength={20}
+                pattern="[0-9+\-()\\s]{6,}"
+                disabled={loading}
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+
+            {/* UI-only to match the mock */}
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                ফার্মেসি ইনচার্জ (নাম) :
+              </label>
+              <input
+                name="incharge"
+                type="text"
+                placeholder="ফার্মেসি ইনচার্জের নাম লিখুন"
+                value={extra.incharge}
+                onChange={onExtraChange}
+                disabled={loading}
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                বর্তমান ঠিকানা :
+              </label>
+              <input
+                name="address"
+                type="text"
+                placeholder="ফার্মেসির বর্তমান ঠিকানা লিখুন"
+                value={form.address}
+                onChange={onChange}
+                required
+                maxLength={255}
+                disabled={loading}
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[#155C7F] font-semibold mb-1">
+                পুনরায় পাসওয়ার্ড দিন :
+              </label>
+              <input
+                name="confirm_password"
+                type="password"
+                placeholder="পাসওয়ার্ড পুনরায় লিখুন"
+                value={form.confirm_password}
+                onChange={onChange}
+                required
+                minLength={6}
+                disabled={loading}
+                autoComplete="new-password"
+                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+              />
+            </div>
+          </div>
+        </div>
 
         <button
           type="submit"
           disabled={loading}
-          className="w-full h-17 text-xl bg-[#155C7F] text-white py-3 rounded-lg font-semibold hover:bg-[#00214D] transition mb-2 disabled:opacity-60"
+          className="mt-5 w-full h-17 text-2xl bg-[#155C7F] text-white py-3 rounded-lg font-semibold hover:bg-[#00214D] transition mb-2 disabled:opacity-60"
         >
           {loading ? "তৈরি হচ্ছে..." : "নতুন অ্যাকাউন্ট তৈরি করুন"}
         </button>
