@@ -6,7 +6,9 @@ import express from "express";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { fileURLToPath } from "url";
+import http from "node:http";
 import app from "./app.js";
+import { initSocket } from "./socket.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +16,6 @@ const __dirname = path.dirname(__filename);
 async function start() {
   const port = Number(process.env.PORT) || 4000;
   const isProd = process.env.NODE_ENV === "production";
-  // repo root (where index.html lives)
   const projectRoot = path.resolve(__dirname, "..");
 
   if (!isProd) {
@@ -26,7 +27,6 @@ async function start() {
     });
     app.use(vite.middlewares);
 
-    // Serve SPA via Vite for non-API paths
     app.use(async (req, res, next) => {
       if (req.originalUrl.startsWith("/api")) return next();
       try {
@@ -40,7 +40,6 @@ async function start() {
       }
     });
   } else {
-    // Serve built files in prod
     const dist = path.join(projectRoot, "dist");
     app.use(express.static(dist));
     app.get(/^\/(?!api).*/, (_req, res) => {
@@ -48,8 +47,11 @@ async function start() {
     });
   }
 
-  app.listen(port, () => {
-    console.log(`✅ App (API + UI) listening on http://localhost:${port}`);
+  const server = http.createServer(app);
+  initSocket(server);
+
+  server.listen(port, () => {
+    console.log(`✅ App (API + UI + Socket.IO) on http://localhost:${port}`);
   });
 }
 
