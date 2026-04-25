@@ -1,94 +1,231 @@
 import React from "react";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 
-import LandingPage from "./Landingpage";
-import LoginPage from "./LoginPage";
-import RegisterPage from "./RegisterPage";
-import PatientRegister from "./PatientRegister";
-import DoctorRegister from "./DoctorRegister";
-import HospitalRegister from "./HospitalRegister";
-import PharmacyRegister from "./PharmacyRegister";
+import LandingPage from "./pages/LandingPage.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import RegisterPage from "./pages/RegisterPage.jsx";
 
-import PatientDashboard from "./dashboard/PatientDashboard.jsx";
-import AISuggestionChatPanel from "./dashboard/AISuggestionChatPanel.jsx";
-import PrescriptionChatPanel from "./dashboard/PrescriptionChatPanel.jsx";
-import PatientProfile from "./pages/PatientProfile.jsx";
+import PatientRegister from "./pages/auth/PatientRegister.jsx";
+import DoctorRegister from "./pages/auth/DoctorRegister.jsx";
+import HospitalRegister from "./pages/auth/HospitalRegister.jsx";
+import PharmacyRegister from "./pages/auth/PharmacyRegister.jsx";
 
-import HospitalDashboard from "./dashboard/HospitalDashboard.jsx";
-import DoctorDashboard from "./dashboard/DoctorDashboard.jsx";
+import PatientDashboard from "./features/patient/pages/PatientDashboard.jsx";
+import PatientProfile from "./features/patient/pages/PatientProfile.jsx";
+import AISuggestionChatPanel from "./features/patient/components/AISuggestionChatPanel.jsx";
+import PrescriptionChatPanel from "./features/patient/components/PrescriptionChatPanel.jsx";
+import EmergencyList from "./features/patient/pages/emergency/EmergencyList.jsx";
+import EmergencyDetail from "./features/patient/pages/emergency/EmergencyDetail.jsx";
+import PrescriptionList from "./features/patient/pages/prescription/PrescriptionList.jsx";
+import PrescriptionDetail from "./features/patient/pages/prescription/PrescriptionDetail.jsx";
 
-// Manage pages
-import EmergencyList from "./manage/EmergencyList.jsx";
-import EmergencyDetail from "./manage/EmergencyDetail.jsx";
-import AdmissionList from "./manage/AdmissionList.jsx";
-import AdmissionDetail from "./manage/AdmissionDetail.jsx";
-import PrescriptionList from "./manage/PrescriptionList.jsx";
-import PrescriptionDetail from "./manage/PrescriptionDetail.jsx";
-import DoctorDirectory from "./manage/DoctorDirectory.jsx";
-import BedManager from "./manage/BedManager.jsx";
+import HospitalDashboard from "./features/hospital/pages/HospitalDashboard.jsx";
+import HospitalProfile from "./features/hospital/pages/HospitalProfile.jsx";
+import HospitalAssignDoctor from "./features/hospital/pages/HospitalAssignDoctor.jsx";
+import HospitalDoctorProfileView from "./features/hospital/pages/HospitalDoctorProfile.jsx";
 
-// Pages
-import DoctorProfile from "./pages/DoctorProfile.jsx";
-import HospitalProfile from "./pages/HospitalProfile.jsx";
+import DoctorDashboard from "./features/doctor/pages/DoctorDashboard.jsx";
+import DoctorProfile from "./features/doctor/pages/DoctorProfile.jsx";
+import DoctorInvites from "./features/doctor/pages/DoctorInvites.jsx";
 
-// ✅ New Pages
-import HospitalAssignDoctor from "./pages/HospitalAssignDoctor.jsx";
-import DoctorInvites from "./pages/DoctorInvites.jsx";
-import HospitalDoctorProfileView from "./pages/HospitalDoctorProfile.jsx";
+import AdmissionList from "./features/admissions/pages/AdmissionList.jsx";
+import AdmissionDetail from "./features/admissions/pages/AdmissionDetail.jsx";
+import BedManager from "./features/admissions/components/BedManager.jsx";
+
+import DoctorDirectory from "./features/directory/DoctorDirectory.jsx";
 
 function App() {
   return (
     <Router>
       <Routes>
-        {/* Public routes */}
+        {/* Public */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/LoginPage" element={<Navigate to="/login" replace />} />
+
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/patientRegister" element={<PatientRegister />} />
-        <Route path="/doctorRegister" element={<DoctorRegister />} />
-        <Route path="/hospitalRegister" element={<HospitalRegister />} />
-        <Route path="/pharmacyRegister" element={<PharmacyRegister />} />
+        <Route
+          path="/RegisterPage"
+          element={<Navigate to="/register" replace />}
+        />
+
+        {/* Register */}
+        <Route path="/register/patient" element={<PatientRegister />} />
+        <Route path="/register/doctor" element={<DoctorRegister />} />
+        <Route path="/register/hospital" element={<HospitalRegister />} />
+        <Route path="/register/pharmacy" element={<PharmacyRegister />} />
+
+        {/* Old register aliases */}
+        <Route
+          path="/patientRegister"
+          element={<Navigate to="/register/patient" replace />}
+        />
+        <Route
+          path="/doctorRegister"
+          element={<Navigate to="/register/doctor" replace />}
+        />
+        <Route
+          path="/hospitalRegister"
+          element={<Navigate to="/register/hospital" replace />}
+        />
+        <Route
+          path="/pharmacyRegister"
+          element={<Navigate to="/register/pharmacy" replace />}
+        />
+        <Route
+          path="/PatientRegister"
+          element={<Navigate to="/register/patient" replace />}
+        />
+        <Route
+          path="/DoctorRegister"
+          element={<Navigate to="/register/doctor" replace />}
+        />
+        <Route
+          path="/HospitalRegister"
+          element={<Navigate to="/register/hospital" replace />}
+        />
+        <Route
+          path="/PharmacyRegister"
+          element={<Navigate to="/register/pharmacy" replace />}
+        />
 
         {/* Dashboards */}
-        <Route path="/PatientDashboard" element={<PatientDashboard />} />
-        <Route path="/HospitalDashboard" element={<HospitalDashboard />} />
-        <Route path="/DoctorDashboard" element={<DoctorDashboard />} />
+        <Route path="/patient/dashboard" element={<PatientDashboard />} />
+        <Route path="/hospital/dashboard" element={<HospitalDashboard />} />
+        <Route path="/doctor/dashboard" element={<DoctorDashboard />} />
+
+        {/* Old dashboard aliases */}
+        <Route
+          path="/PatientDashboard"
+          element={<Navigate to="/patient/dashboard" replace />}
+        />
+        <Route
+          path="/HospitalDashboard"
+          element={<Navigate to="/hospital/dashboard" replace />}
+        />
+        <Route
+          path="/DoctorDashboard"
+          element={<Navigate to="/doctor/dashboard" replace />}
+        />
 
         {/* Profiles */}
-        <Route path="/patientprofile" element={<PatientProfile />} />
+        <Route path="/patient/profile" element={<PatientProfile />} />
         <Route path="/doctor/profile/:id" element={<DoctorProfile />} />
         <Route path="/hospital/profile/:id" element={<HospitalProfile />} />
 
-        {/* Manage pages */}
-        <Route path="/manage/emergencies" element={<EmergencyList />} />
-        <Route path="/manage/emergencies/:eid" element={<EmergencyDetail />} />
-        <Route path="/manage/admissions" element={<AdmissionList />} />
-        <Route path="/manage/admissions/:aid" element={<AdmissionDetail />} />
-        <Route path="/manage/prescriptions" element={<PrescriptionList />} />
+        {/* Old profile aliases */}
         <Route
-          path="/manage/prescriptions/:pid"
+          path="/PatientProfile"
+          element={<Navigate to="/patient/profile" replace />}
+        />
+        <Route
+          path="/DoctorProfile/:id"
+          element={<Navigate to="/doctor/profile/:id" replace />}
+        />
+        <Route
+          path="/HospitalProfile/:id"
+          element={<Navigate to="/hospital/profile/:id" replace />}
+        />
+
+        {/* Patient */}
+        <Route path="/patient/emergencies" element={<EmergencyList />} />
+        <Route path="/patient/emergencies/:eid" element={<EmergencyDetail />} />
+        <Route path="/patient/prescriptions" element={<PrescriptionList />} />
+        <Route
+          path="/patient/prescriptions/:pid"
           element={<PrescriptionDetail />}
         />
-        <Route path="/manage/doctors" element={<DoctorDirectory />} />
+        <Route path="/patient/ai-chat" element={<AISuggestionChatPanel />} />
         <Route
-          path="/manage/doctors/:doctorUserId"
+          path="/patient/prescription-chat"
+          element={<PrescriptionChatPanel />}
+        />
+
+        {/* Old patient aliases */}
+        <Route
+          path="/EmergencyList"
+          element={<Navigate to="/patient/emergencies" replace />}
+        />
+        <Route
+          path="/EmergencyDetail/:eid"
+          element={<Navigate to="/patient/emergencies/:eid" replace />}
+        />
+        <Route
+          path="/PrescriptionList"
+          element={<Navigate to="/patient/prescriptions" replace />}
+        />
+        <Route
+          path="/PrescriptionDetail/:pid"
+          element={<Navigate to="/patient/prescriptions/:pid" replace />}
+        />
+        <Route
+          path="/AISuggestionChatPanel"
+          element={<Navigate to="/patient/ai-chat" replace />}
+        />
+        <Route
+          path="/PrescriptionChatPanel"
+          element={<Navigate to="/patient/prescription-chat" replace />}
+        />
+
+        {/* Admissions */}
+        <Route path="/admissions" element={<AdmissionList />} />
+        <Route path="/admissions/:aid" element={<AdmissionDetail />} />
+        <Route path="/admissions/beds" element={<BedManager />} />
+
+        {/* Old admissions aliases */}
+        <Route
+          path="/AdmissionList"
+          element={<Navigate to="/admissions" replace />}
+        />
+        <Route
+          path="/AdmissionDetail/:aid"
+          element={<Navigate to="/admissions/:aid" replace />}
+        />
+        <Route
+          path="/BedManager"
+          element={<Navigate to="/admissions/beds" replace />}
+        />
+
+        {/* Doctor / Hospital */}
+        <Route path="/doctor/invites" element={<DoctorInvites />} />
+        <Route path="/doctors" element={<DoctorDirectory />} />
+        <Route
+          path="/hospital/doctors/:doctorUserId"
           element={<HospitalDoctorProfileView />}
         />
-        <Route path="/manage/beds" element={<BedManager />} />
-
-        {/* New features */}
         <Route
           path="/hospital/assign-doctor"
           element={<HospitalAssignDoctor />}
         />
-        <Route path="/doctor/invites" element={<DoctorInvites />} />
 
-        {/* AI Symptom Chat */}
+        {/* Old doctor / hospital aliases */}
         <Route
-          path="/AISuggestionChatPanel"
-          element={<AISuggestionChatPanel />}
+          path="/DoctorInvites"
+          element={<Navigate to="/doctor/invites" replace />}
         />
-        <Route path="/PrescriptionChat" element={<PrescriptionChatPanel />} />
+        <Route
+          path="/DoctorDirectory"
+          element={<Navigate to="/doctors" replace />}
+        />
+        <Route
+          path="/HospitalDoctorProfile/:doctorUserId"
+          element={<Navigate to="/hospital/doctors/:doctorUserId" replace />}
+        />
+        <Route
+          path="/HospitalAssignDoctor"
+          element={<Navigate to="/hospital/assign-doctor" replace />}
+        />
+
+        {/* 404 */}
+        <Route
+          path="*"
+          element={<div style={{ padding: "20px" }}>404 - Page Not Found</div>}
+        />
       </Routes>
     </Router>
   );
