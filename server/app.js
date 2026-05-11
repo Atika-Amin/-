@@ -12,10 +12,21 @@ import hospitalRoutes from "./routes/hospital.routes.js";
 import doctorRoutes from "./routes/doctor.routes.js";
 import linkingRoutes from "./routes/linking.routes.js";
 import chatbotRoutes from "./routes/bot.routes.js";
+import aiRoutes from "./routes/ai.routes.js";
+import pharmacyRoutes from "./routes/pharmacy.routes.js";
+import medicineRoutes from "./routes/medicine.routes.js";
 
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
+
+app.use("/uploads", express.static("server/uploads"));
+
+app.use("/api", pharmacyRoutes);
+app.use("/api", medicineRoutes);
+
+
+app.use("/api/ai", aiRoutes);
 
 // __dirname for ESM
 const __filename = fileURLToPath(import.meta.url);
@@ -47,8 +58,8 @@ const commonProxyOpts = {
   xfwd: true,
   ws: true,
   logLevel: "debug",
-  proxyTimeout: 120000,
-  timeout: 120000,
+  proxyTimeout: 300000,
+  timeout: 300000,
   onProxyReq(proxyReq, req) {
     logProxy("req", req);
     logProxy("fwd-path", proxyReq.path);
@@ -135,30 +146,56 @@ app.post(
 
 
 
-// // Bot core (these DO need rewrites)
-// app.use(
-//   "/api/bot",
-//   createProxyMiddleware({
-//     ...commonProxyOpts,
-//     pathRewrite: (path) => path.replace(/^\/api\/bot$/, "/"),
-//   })
-// );
+// Bot core (these DO need rewrites)
+app.use(
+  "/api/bot",
+  createProxyMiddleware({
+    ...commonProxyOpts,
+    pathRewrite: () => "/bot",
+  })
+);
 
-// app.use(
-//   "/api/chat",
-//   createProxyMiddleware({
-//     ...commonProxyOpts,
-//     pathRewrite: (path) => path.replace(/^\/api\/chat/, "/chat"),
-//   })
-// );
+app.post("/api/chat", async (req, res) => {
+  try {
+    console.log("[EXPRESS] POST /api/chat");
 
-// app.use(
-//   "/api/reset",
-//   createProxyMiddleware({
-//     ...commonProxyOpts,
-//     pathRewrite: (path) => path.replace(/^\/api\/reset/, "/reset"),
-//   })
-// );
+    const response = await fetch("http://127.0.0.1:8000/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(req.body),
+    });
+
+    const data = await response.text();
+
+    console.log("[EXPRESS] FastAPI status:", response.status);
+
+    res
+      .status(response.status)
+      .set(
+        "Content-Type",
+        response.headers.get("content-type") || "application/json"
+      )
+      .send(data);
+
+  } catch (error) {
+    console.error("[EXPRESS CHAT ERROR]", error);
+
+    res.status(500).json({
+      ok: false,
+      error: "FastAPI chat server error",
+    });
+  }
+});
+
+app.use(
+  "/api/reset",
+  createProxyMiddleware({
+    ...commonProxyOpts,
+    pathRewrite: () => "/reset",
+  })
+);
 
 // ✅ Medicine/OCR: DO NOT rewrite the path at all.
 // ✅ Medicine/OCR: keep FULL path for FastAPI
@@ -170,13 +207,6 @@ app.use(
   })
 );
 
-app.use(
-  "/api/medicine",
-  createProxyMiddleware({
-    ...commonProxyOpts,
-    pathRewrite: (path /* e.g. "/search" */, req) => `/api/medicine${path}`,
-  })
-);
 
 app.use(
   "/api/med",
