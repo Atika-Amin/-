@@ -1,0 +1,491 @@
+CREATE TABLE patient_users (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name           VARCHAR(100)     NOT NULL,
+  phone          VARCHAR(20)      NOT NULL,
+  email          VARCHAR(190)     NOT NULL,
+  address        VARCHAR(255)     NOT NULL,
+  blood_group    ENUM('A+','A-','B+','B-','AB+','AB-','O+','O-') NOT NULL,
+  password_hash  VARCHAR(255)     NOT NULL,
+  created_at     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                    ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_patient_email (email),
+  UNIQUE KEY uq_patient_phone (phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE doctor_users (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name             VARCHAR(100)     NOT NULL,
+  phone            VARCHAR(20)      NOT NULL,
+  email            VARCHAR(190)     NOT NULL,
+  address          VARCHAR(255)     NOT NULL,
+  degree           VARCHAR(120)     NOT NULL,
+  specialization   VARCHAR(120)     NOT NULL,
+  registration_no  VARCHAR(120)     NOT NULL,
+  password_hash    VARCHAR(255)     NOT NULL,
+  created_at       TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                     ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_doctor_email (email),
+  UNIQUE KEY uq_doctor_phone (phone),
+  UNIQUE KEY uq_doctor_reg (registration_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE hospital_users (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name           VARCHAR(150)     NOT NULL,
+  phone          VARCHAR(20)      NOT NULL,
+  email          VARCHAR(190)     NOT NULL,
+  address        VARCHAR(255)     NOT NULL,
+  hospital_type  VARCHAR(50)      NOT NULL,
+  bed_number     INT UNSIGNED     NOT NULL,
+  password_hash  VARCHAR(255)     NOT NULL,
+  created_at     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                    ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT chk_beds_nonnegative CHECK (bed_number >= 0),
+  UNIQUE KEY uq_hospital_email (email),
+  UNIQUE KEY uq_hospital_phone (phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE pharmacist_users (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name           VARCHAR(100)     NOT NULL,
+  phone          VARCHAR(20)      NOT NULL,
+  email          VARCHAR(190)     NOT NULL,
+  address        VARCHAR(255)     NOT NULL,
+  license_no     VARCHAR(120)     NOT NULL,
+  password_hash  VARCHAR(255)     NOT NULL,
+  created_at     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                    ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_pharm_email (email),
+  UNIQUE KEY uq_pharm_phone (phone),
+  UNIQUE KEY uq_pharm_license (license_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE patient_users
+  ADD COLUMN avatar_url VARCHAR(255) NULL AFTER blood_group;
+
+ALTER TABLE patient_users
+  ADD COLUMN gender ENUM('male','female','other') NULL AFTER name,
+  ADD COLUMN dob DATE NULL AFTER gender,
+  ADD COLUMN nid VARCHAR(25) NULL AFTER phone,
+  ADD UNIQUE KEY uq_patient_nid (nid);
+
+ALTER TABLE doctor_users
+  ADD COLUMN blood_group ENUM('A+','A-','B+','B-','AB+','AB-','O+','O-') NULL
+  AFTER phone;
+
+ALTER TABLE hospital_users
+  ADD COLUMN registration_no VARCHAR(120) NULL AFTER email,
+  ADD UNIQUE KEY uq_hospital_reg (registration_no);
+
+ALTER TABLE pharmacist_users
+  ADD COLUMN incharge_name VARCHAR(120) NULL AFTER address;
+
+
+
+CREATE TABLE IF NOT EXISTS patient_bima (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_id   BIGINT UNSIGNED NOT NULL,
+  provider     VARCHAR(120)    NOT NULL,
+  policy_no    VARCHAR(120)    NOT NULL,
+  status       ENUM('active','inactive','expired','pending','suspended') NOT NULL DEFAULT 'active',
+  valid_till   DATE            NULL,
+  created_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP
+                                 ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_bima_patient (patient_id),
+  UNIQUE KEY uq_bima_policy (provider, policy_no),
+  KEY idx_bima_valid_till (valid_till),
+  CONSTRAINT fk_bima_patient
+    FOREIGN KEY (patient_id) REFERENCES patient_users(id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patient_health_history (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  patient_id  BIGINT UNSIGNED NOT NULL,
+  age         TINYINT UNSIGNED      NULL,
+  height_cm   SMALLINT UNSIGNED      NULL,   -- e.g., 140..250
+  weight_kg   DECIMAL(5,2)           NULL,   -- up to 999.99, plenty
+  bp_sys      SMALLINT UNSIGNED      NULL,   -- systolic
+  bp_dia      SMALLINT UNSIGNED      NULL,   -- diastolic
+  bmi         DECIMAL(4,1)           NULL,   -- e.g., 23.4
+  recorded_at TIMESTAMP         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  KEY idx_phh_patient_time (patient_id, recorded_at DESC),
+  KEY idx_phh_patient (patient_id),
+
+  CONSTRAINT fk_phh_patient
+    FOREIGN KEY (patient_id) REFERENCES patient_users(id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+
+  /* Optional sanity checks (comment out if on < 8.0.16) */
+  CONSTRAINT chk_age_range      CHECK (age IS NULL OR (age BETWEEN 0 AND 130)),
+  CONSTRAINT chk_height_range   CHECK (height_cm IS NULL OR (height_cm BETWEEN 30 AND 300)),
+  CONSTRAINT chk_weight_range   CHECK (weight_kg IS NULL OR (weight_kg BETWEEN 0 AND 500)),
+  CONSTRAINT chk_bp_sys_range   CHECK (bp_sys IS NULL OR (bp_sys BETWEEN 50 AND 300)),
+  CONSTRAINT chk_bp_dia_range   CHECK (bp_dia IS NULL OR (bp_dia BETWEEN 30 AND 200)),
+  CONSTRAINT chk_bmi_range      CHECK (bmi IS NULL OR (bmi BETWEEN 5.0 AND 90.0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+ALTER TABLE doctor_users
+  ADD COLUMN avatar_url     VARCHAR(255) NULL AFTER registration_no,
+  ADD COLUMN visiting_hours VARCHAR(120) NULL AFTER avatar_url,
+  ADD COLUMN active         TINYINT(1)  NOT NULL DEFAULT 1 AFTER visiting_hours,
+  ADD COLUMN rating         DECIMAL(3,2) NOT NULL DEFAULT 0.00 AFTER active,
+  ADD COLUMN rating_count   INT NOT NULL DEFAULT 0 AFTER rating;
+
+
+
+-- Appointments a doctor has with patients
+CREATE TABLE IF NOT EXISTS doctor_appointments (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id       BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  scheduled_at    DATETIME NOT NULL,
+  status          ENUM('Pending','Accepted','Declined','Completed','Cancelled') NOT NULL DEFAULT 'Pending',
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (patient_user_id), INDEX (scheduled_at)
+) ENGINE=InnoDB;
+
+-- Reports assigned to the doctor
+CREATE TABLE IF NOT EXISTS doctor_reports (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id  BIGINT UNSIGNED NOT NULL,
+  title      VARCHAR(150) NOT NULL,
+  status     ENUM('Pending','Reviewed','Closed') NOT NULL DEFAULT 'Pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (status)
+) ENGINE=InnoDB;
+
+-- Prescriptions created by doctor
+CREATE TABLE IF NOT EXISTS doctor_prescriptions (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id   BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  diagnosis   VARCHAR(160),
+  status      ENUM('Ongoing','Stopped','Completed') NOT NULL DEFAULT 'Ongoing',
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (patient_user_id), INDEX (status)
+) ENGINE=InnoDB;
+
+-- Emergencies handled by doctor
+CREATE TABLE IF NOT EXISTS doctor_emergencies (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id   BIGINT UNSIGNED NOT NULL,
+  handled_at  DATETIME NOT NULL,
+  notes       VARCHAR(255),
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (handled_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS hospital_doctors (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  phone VARCHAR(20),
+  email VARCHAR(100),
+  active TINYINT(1) DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hospital_patients (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  admitted_at DATETIME,
+  discharged_at DATETIME,
+  ward VARCHAR(50),
+  bed_no VARCHAR(20),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hospital_emergencies (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  patient_name VARCHAR(100),
+  reason VARCHAR(255),
+  status ENUM('incoming','active','closed') DEFAULT 'incoming',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hospital_prescriptions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  patient_name VARCHAR(100),
+  drug VARCHAR(255),
+  note TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+
+
+-- Ensure both tables use InnoDB
+ALTER TABLE hospital_patients ENGINE=InnoDB;
+ALTER TABLE patient_users ENGINE=InnoDB;
+
+-- 1) Add patient_user_id + index + FK (nullable for now)
+ALTER TABLE hospital_patients
+  ADD COLUMN patient_user_id BIGINT UNSIGNED NULL AFTER hospital_id,
+  ADD INDEX idx_hp_patient (patient_user_id),
+  ADD CONSTRAINT fk_hp_patient
+    FOREIGN KEY (patient_user_id) REFERENCES patient_users(id)
+    ON UPDATE CASCADE
+    ON DELETE RESTRICT;
+
+-- (Optional) If you'd like admitted_at to default to NOW() for new rows:
+ALTER TABLE hospital_patients
+  MODIFY admitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+-- (Optional) Useful filters
+CREATE INDEX idx_hp_hospital_active ON hospital_patients (hospital_id, discharged_at);
+CREATE INDEX idx_hp_admitted_at ON hospital_patients (admitted_at);
+
+
+ALTER TABLE hospital_doctors
+  ADD UNIQUE KEY uniq_hospital_email (hospital_id, email);
+-- OR, if you prefer phone:
+-- ALTER TABLE hospital_doctors ADD UNIQUE KEY uniq_hospital_phone (hospital_id, phone);
+
+-- 1) Link (invite) table
+CREATE TABLE IF NOT EXISTS hospital_doctor_links (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  doctor_user_id INT NOT NULL,
+  status ENUM('pending','accepted','declined','cancelled') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_hosp_doc (hospital_id, doctor_user_id)
+);
+
+-- 2) Notifications (generic)
+CREATE TABLE IF NOT EXISTS notifications (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_type ENUM('doctor','hospital') NOT NULL,
+  user_id INT NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  body VARCHAR(500) DEFAULT NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+
+CREATE TABLE IF NOT EXISTS hospital_doctor_invites (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  doctor_user_id INT NOT NULL,
+  message VARCHAR(255) NULL,
+  status ENUM('pending','accepted','declined') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NULL DEFAULT NULL
+);
+
+CREATE INDEX idx_hdi_hospital ON hospital_doctor_invites(hospital_id);
+CREATE INDEX idx_hdi_doctor ON hospital_doctor_invites(doctor_user_id);
+CREATE INDEX idx_hdi_status ON hospital_doctor_invites(status);
+
+
+-- doctor_hospital_invites: who invited whom and whether accepted
+CREATE TABLE IF NOT EXISTS doctor_hospital_invites (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  hospital_id INT NOT NULL,
+  doctor_user_id INT NOT NULL,
+  status ENUM('Pending','Accepted','Declined') DEFAULT 'Pending',
+  message VARCHAR(255) DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  responded_at TIMESTAMP NULL DEFAULT NULL,
+  UNIQUE KEY uniq_pending (hospital_id, doctor_user_id, status) -- 1 pending per pair
+);
+
+
+ALTER TABLE doctor_users
+  ADD COLUMN avatar_url     VARCHAR(255) NULL AFTER registration_no,
+  ADD COLUMN visiting_hours VARCHAR(120) NULL AFTER avatar_url,
+  ADD COLUMN active         TINYINT(1)  NOT NULL DEFAULT 1 AFTER visiting_hours,
+  ADD COLUMN rating         DECIMAL(3,2) NOT NULL DEFAULT 0.00 AFTER active,
+  ADD COLUMN rating_count   INT NOT NULL DEFAULT 0 AFTER rating;
+
+
+
+-- Appointments a doctor has with patients
+CREATE TABLE IF NOT EXISTS doctor_appointments (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id       BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  scheduled_at    DATETIME NOT NULL,
+  status          ENUM('Pending','Accepted','Declined','Completed','Cancelled') NOT NULL DEFAULT 'Pending',
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (patient_user_id), INDEX (scheduled_at)
+) ENGINE=InnoDB;
+
+-- Reports assigned to the doctor
+CREATE TABLE IF NOT EXISTS doctor_reports (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id  BIGINT UNSIGNED NOT NULL,
+  title      VARCHAR(150) NOT NULL,
+  status     ENUM('Pending','Reviewed','Closed') NOT NULL DEFAULT 'Pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (status)
+) ENGINE=InnoDB;
+
+-- Prescriptions created by doctor
+CREATE TABLE IF NOT EXISTS doctor_prescriptions (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id   BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  diagnosis   VARCHAR(160),
+  status      ENUM('Ongoing','Stopped','Completed') NOT NULL DEFAULT 'Ongoing',
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (patient_user_id), INDEX (status)
+) ENGINE=InnoDB;
+
+-- Emergencies handled by doctor
+CREATE TABLE IF NOT EXISTS doctor_emergencies (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  doctor_id   BIGINT UNSIGNED NOT NULL,
+  handled_at  DATETIME NOT NULL,
+  notes       VARCHAR(255),
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (doctor_id), INDEX (handled_at)
+) ENGINE=InnoDB;
+
+
+// newwwwww
+
+
+ALTER TABLE hospital_users
+  ADD COLUMN ambulance_count INT UNSIGNED NOT NULL DEFAULT 0
+  AFTER bed_number;
+
+
+CREATE TABLE hospital_units (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  hospital_id   BIGINT UNSIGNED NOT NULL,
+  name          VARCHAR(100) NOT NULL,          -- e.g. "ICU", "General Ward", "Pediatrics"
+  code          VARCHAR(30) DEFAULT NULL,       -- optional short code, e.g. "ICU-1"
+  total_beds    INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_unit (hospital_id, name),
+  CONSTRAINT fk_units_hospital
+    FOREIGN KEY (hospital_id) REFERENCES hospital_users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+//new queries after April 28
+CREATE TABLE doctor_online_consultations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  doctor_id BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  scheduled_at DATETIME,
+  status ENUM('Pending','Accepted','Completed','Cancelled') DEFAULT 'Pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE doctor_reviews (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  doctor_id BIGINT UNSIGNED NOT NULL,
+  patient_user_id BIGINT UNSIGNED NOT NULL,
+  rating INT CHECK (rating BETWEEN 1 AND 5),
+  comment VARCHAR(500),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+
+-- =========================
+-- PHARMACIST USERS TABLE
+-- =========================
+
+CREATE TABLE IF NOT EXISTS pharmacist_users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+
+  name VARCHAR(100) NOT NULL,
+  phone VARCHAR(30) NOT NULL UNIQUE,
+  email VARCHAR(190) NOT NULL UNIQUE,
+
+  address TEXT NOT NULL,
+
+  latitude DECIMAL(10,8) NULL,
+  longitude DECIMAL(11,8) NULL,
+
+  license_no VARCHAR(120) NOT NULL UNIQUE,
+
+  password_hash VARCHAR(255) NOT NULL,
+
+  avatar_url TEXT NULL,
+
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =========================
+-- MEDICINES TABLE
+-- =========================
+
+CREATE TABLE IF NOT EXISTS medicines (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+
+  pharmacy_id INT NOT NULL,
+
+  name VARCHAR(255) NOT NULL,
+
+  company_name VARCHAR(255) NOT NULL,
+
+  price_per_piece DECIMAL(10,2) NOT NULL,
+
+  stock INT DEFAULT 0,
+
+  image TEXT NULL,
+
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+  CONSTRAINT fk_medicine_pharmacy
+    FOREIGN KEY (pharmacy_id)
+    REFERENCES pharmacist_users(id)
+    ON DELETE CASCADE
+);
+
+-- =========================
+-- UPDATED DOCTOR PROFILE FIELD
+-- =========================
+
+ALTER TABLE doctor_users
+  ADD COLUMN working_hospital_name VARCHAR(150) NULL AFTER visiting_hours;
+
+-- =========================
+-- UPDATE DOCTOR APPOINTMENTS TABLE
+-- Needed for patient appointment booking form
+-- =========================
+
+ALTER TABLE doctor_appointments
+  MODIFY scheduled_at DATETIME NULL;
+
+ALTER TABLE doctor_appointments
+  ADD COLUMN patient_name VARCHAR(120) NULL AFTER patient_user_id,
+  ADD COLUMN age INT NULL AFTER patient_name,
+  ADD COLUMN gender ENUM('male','female','other') NULL AFTER age,
+  ADD COLUMN blood_group ENUM('A+','A-','B+','B-','AB+','AB-','O+','O-') NULL AFTER gender,
+  ADD COLUMN email VARCHAR(190) NULL AFTER blood_group,
+  ADD COLUMN phone VARCHAR(30) NULL AFTER email,
+  ADD COLUMN symptoms TEXT NULL AFTER phone,
+  ADD COLUMN appointment_type ENUM('online','chamber','emergency') NULL AFTER symptoms,
+  ADD COLUMN appointment_date DATE NULL AFTER appointment_type,
+  ADD COLUMN appointment_time TIME NULL AFTER appointment_date;
+
+  -- =========================
+-- UPDATE NOTIFICATIONS TABLE
+-- Needed so hospital and patient both get notifications
+-- =========================
+
+ALTER TABLE notifications
+  MODIFY user_type ENUM('doctor','hospital','patient') NOT NULL;
