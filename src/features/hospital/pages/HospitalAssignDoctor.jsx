@@ -9,7 +9,9 @@ export default function HospitalAssignDoctor() {
     JSON.parse(localStorage.getItem("auth") || sessionStorage.getItem("auth") || "null") || null;
   const token = localStorage.getItem("token") || auth?.token || "";
   const HOSPITAL_ID =
-    auth?.hospital_id ?? auth?.user?.hospital_id ?? auth?.profile?.hospital_id ?? 1;
+  auth?.user?.role === "hospital"
+    ? auth?.user?.id || auth?.hospital_id || auth?.profile?.hospital_id || null
+    : null;
 
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,20 +39,29 @@ export default function HospitalAssignDoctor() {
   };
 
   const invite = async (doctor_user_id) => {
-    setErr(""); setOkMsg("");
-    try {
-      const r = await fetch(`${API}/api/linking/invite`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({ hospital_id: HOSPITAL_ID, doctor_user_id }),
-      });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || "ইনভাইট ব্যর্থ");
-      setOkMsg("ইনভাইট পাঠানো হয়েছে");
-    } catch (e) {
-      setErr(e.message);
-    }
-  };
+  setErr("");
+  setOkMsg("");
+
+  if (!HOSPITAL_ID) {
+    setErr("হাসপাতাল অ্যাকাউন্ট দিয়ে লগইন করুন");
+    return;
+  }
+
+  try {
+    const r = await fetch(`${API}/api/linking/invite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ hospital_id: HOSPITAL_ID, doctor_user_id }),
+    });
+
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "ইনভাইট ব্যর্থ");
+
+    setOkMsg("ইনভাইট পাঠানো হয়েছে");
+  } catch (e) {
+    setErr(e.message);
+  }
+};
 
   return (
     <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">

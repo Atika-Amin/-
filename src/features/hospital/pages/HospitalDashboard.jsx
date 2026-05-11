@@ -70,7 +70,6 @@ export default function HospitalDashboard() {
   // ---- Load profile (name + avatar) ----
   useEffect(() => {
     if (!HOSPITAL_ID) return;
-    if (recentGuard(`profile:${HOSPITAL_ID}`)) return;
     const ac = new AbortController();
     ctrls.current.push(ac);
 
