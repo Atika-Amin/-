@@ -1,36 +1,33 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { socket } from "../../../rtm/socket";
 import DoctorInvitesBell from "../components/DoctorInvitesBell";
-
+import { LogOut } from "lucide-react";
 
 const API = import.meta.env.VITE_API_BASE || "";
 
 export default function DoctorDashboard() {
   const navigate = useNavigate();
+  const [apptPage, setApptPage] = useState(0);
 
-  // ---- auth + ids (NO default to 1!) ----
   const auth =
-    JSON.parse(localStorage.getItem("auth") || sessionStorage.getItem("auth") || "null") || null;
+    JSON.parse(
+      localStorage.getItem("auth") ||
+      sessionStorage.getItem("auth") ||
+      "null"
+    ) || null;
+
   const token = localStorage.getItem("token") || auth?.token || "";
 
-  // Prefer the logged-in user's id if role is doctor
   const DOCTOR_ID =
     auth?.user?.role === "doctor"
-      ? (auth?.user?.id || auth?.doctor_id || auth?.profile?.doctor_id || null)
-      : (auth?.doctor_id || auth?.profile?.doctor_id || null);
+      ? auth?.user?.id || auth?.doctor_id || auth?.profile?.doctor_id || null
+      : auth?.doctor_id || auth?.profile?.doctor_id || null;
 
-  // ---- guard ----
-  useEffect(() => {
-    if (!token || !DOCTOR_ID) navigate("/login", { replace: true });
-  }, [token, DOCTOR_ID, navigate]);
-
-  // navbar + greeting
   const [avatarUrl, setAvatarUrl] = useState("");
   const [displayName, setDisplayName] = useState("");
-
-  // page data
   const [profile, setProfile] = useState(null);
+
   const [summary, setSummary] = useState({
     todays_patients: 0,
     pending_reports: 0,
@@ -38,346 +35,542 @@ export default function DoctorDashboard() {
     emergencies_week: 0,
     top_diagnoses: [],
   });
+
   const [todayAppts, setTodayAppts] = useState([]);
+  const [assignedHospitals, setAssignedHospitals] = useState([]);
+  const [onlineList, setOnlineList] = useState([]);
+  const [reviews, setReviews] = useState([]);
 
-  // ---- socket auth for doctor ----
-  // ---- socket auth for doctor ----
-useEffect(() => {
-  if (!DOCTOR_ID) return;
+  useEffect(() => {
+    if (!token || !DOCTOR_ID) navigate("/login", { replace: true });
+  }, [token, DOCTOR_ID, navigate]);
 
-  const onConnect = () => socket.emit("auth", { type: "doctor", id: DOCTOR_ID });
-  socket.on("connect", onConnect);
-
-  // if the socket was already connected before this effect ran
-  if (socket.connected) onConnect();
-
-  // optional: react to new invites
-  const onNewInvite = () => {
-    // no-op; DoctorInvitesBell will refetch itself
-  };
-  socket.on("invite:new", onNewInvite);
-
-  return () => {
-    socket.off("connect", onConnect);
-    socket.off("invite:new", onNewInvite);
-  };
-}, [DOCTOR_ID]);
-
-
-  // ---- load profile + summary ----
   useEffect(() => {
     if (!DOCTOR_ID) return;
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    (async () => {
-      try {
-        const p = await fetch(`${API}/api/doctor/profile/${DOCTOR_ID}`, { headers });
-        const pj = await p.json();
-        if (pj.ok) {
-          setProfile(pj.data);
-          if (pj.data?.avatar_url) setAvatarUrl(pj.data.avatar_url);
-          if (pj.data?.name) setDisplayName(pj.data.name);
-        }
 
-        const s = await fetch(
-          `${API}/api/doctor/dashboard/summary?doctor_id=${DOCTOR_ID}`,
-          { headers }
-        );
-        const sj = await s.json();
-        if (sj.ok) {
-          setSummary(sj.summary);
-          setTodayAppts(sj.appointments_today || []);
-        }
-      } catch {
-        // ignore
+    const onConnect = () =>
+      socket.emit("auth", { type: "doctor", id: DOCTOR_ID });
+
+    socket.on("connect", onConnect);
+    if (socket.connected) onConnect();
+
+    return () => {
+      socket.off("connect", onConnect);
+    };
+  }, [DOCTOR_ID]);
+
+  const loadDashboard = useCallback(async () => {
+    if (!DOCTOR_ID) return;
+
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+    try {
+      const p = await fetch(`${API}/api/doctor/profile/${DOCTOR_ID}`, {
+        headers,
+      });
+      const pj = await p.json();
+
+      if (pj.ok) {
+        setProfile(pj.data);
+        setAvatarUrl(pj.data?.avatar_url || "");
+        setDisplayName(pj.data?.name || "");
       }
-    })();
+
+      const s = await fetch(
+        `${API}/api/doctor/dashboard/summary?doctor_id=${DOCTOR_ID}`,
+        { headers }
+      );
+      const sj = await s.json();
+
+      if (sj.ok) {
+        setSummary(sj.summary);
+        setTodayAppts(sj.appointments_today || []);
+      }
+
+      const ah = await fetch(
+        `${API}/api/doctor/assigned-hospitals?doctor_id=${DOCTOR_ID}`,
+        { headers }
+      );
+      const ahj = await ah.json();
+
+      if (ahj.ok) {
+        setAssignedHospitals(ahj.data || []);
+      }
+
+      const oc = await fetch(
+        `${API}/api/doctor/online-consultations?doctor_id=${DOCTOR_ID}`,
+        { headers }
+      );
+      const ocj = await oc.json();
+
+      if (ocj.ok) {
+        setOnlineList(ocj.data || []);
+      }
+
+      const rv = await fetch(
+        `${API}/api/doctor/reviews?doctor_id=${DOCTOR_ID}`,
+        { headers }
+      );
+      const rvj = await rv.json();
+
+      if (rvj.ok) {
+        setReviews(rvj.data || []);
+      }
+    } catch (e) {
+      console.warn(e);
+    }
   }, [DOCTOR_ID, token]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
   const avatarSrc = avatarUrl || "/image/placeholder-doctor.png";
 
   const handleLogout = () => {
-    try {
-      localStorage.removeItem("auth");
-      localStorage.removeItem("token");
-      sessionStorage.removeItem("auth");
-      sessionStorage.removeItem("token");
-    } catch {}
+    localStorage.removeItem("auth");
+    localStorage.removeItem("token");
+    sessionStorage.removeItem("auth");
+    sessionStorage.removeItem("token");
     navigate("/", { replace: true });
   };
 
   const setStatus = async (id, status) => {
-    const r = await fetch(`${API}/api/doctor/appointments/${id}/status`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ status }),
-    });
-    const j = await r.json();
-    if (j.ok) setTodayAppts((list) => list.map((x) => (x.id === id ? { ...x, status } : x)));
+    try {
+      const r = await fetch(`${API}/api/doctor/appointments/${id}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ status }),
+      });
+
+      const j = await r.json();
+      if (j.ok) await loadDashboard();
+    } catch (e) {
+      console.warn(e);
+    }
+  };
+  const apptPageSize = 4;
+  const apptTotalPages = Math.max(1, Math.ceil(todayAppts.length / apptPageSize));
+  const visibleAppts = todayAppts.slice(
+    apptPage * apptPageSize,
+    apptPage * apptPageSize + apptPageSize
+  );
+
+  const nextApptPage = () => {
+    setApptPage((p) => (p + 1) % apptTotalPages);
   };
 
+  const prevApptPage = () => {
+    setApptPage((p) => (p - 1 + apptTotalPages) % apptTotalPages);
+  };
+  const avgReviewRating =
+    reviews.length > 0
+      ? (
+        reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
+        reviews.length
+      ).toFixed(1)
+      : "0.0";
+
   return (
-    <div
-      className="
-        font-sans text-gray-800
-        bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4]
-        min-h-screen
-        overflow-x-hidden
-      "
-    >
-      {/* HEADER */}
+    <div className="font-sans text-[#0E5F85] bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen overflow-x-hidden">
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
         <div className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <img src="/image/logo1.png" alt="স্বাস্থ্যসহায়" className="h-10 w-9" />
+            <img
+              src="/image/logo1.png"
+              alt="স্বাস্থ্যসহায়"
+              className="h-10 w-9"
+            />
             <span className="font-bold text-3xl">স্বাস্থ্যসহায়</span>
           </div>
+
           <div className="flex items-center gap-4">
-            {/* Real-time invites bell */}
             {DOCTOR_ID && token && (
-              <>
               <DoctorInvitesBell doctorId={DOCTOR_ID} token={token} />
-              
-              </>
-              
-              
             )}
 
             <button
               onClick={handleLogout}
-              className="p-2 rounded-full hover:bg-white/10"
-              aria-label="লগ আউট"
+              className="p-2 rounded-full hover:bg-white/10 flex items-center justify-center text-white"
               title="লগ আউট"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="w-6 h-6"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
+              <LogOut size={24} strokeWidth={2.5} />
             </button>
 
             <div
               role="button"
               tabIndex={0}
-              onClick={() =>
-                DOCTOR_ID && navigate(`/doctor/profile/${DOCTOR_ID}`, { state: { from: "/DoctorDashboard" } })
-              }
-              onKeyDown={(e) =>
-                e.key === "Enter" &&
-                DOCTOR_ID &&
-                navigate(`/doctor/profile/${DOCTOR_ID}`, { state: { from: "/DoctorDashboard" } })
-              }
-              className="w-9 h-9 rounded-full ring-2 ring-blue-400 overflow-hidden cursor-pointer"
+              onClick={() => navigate(`/doctor/profile/${DOCTOR_ID}`)}
+              className="w-10 h-10 rounded-full ring-2 ring-blue-300 overflow-hidden cursor-pointer"
               title={displayName || "প্রোফাইল"}
             >
               <img
-                className="w-9 h-9 object-cover"
                 src={avatarSrc}
                 alt="profile"
-                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
               />
             </div>
           </div>
         </div>
       </header>
 
-      {/* MAIN */}
-      <main className="flex-1 mx-auto max-w-8xl px-6 md:px-10 lg:px-16 py-6">
-        <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] w-[100vw] bg-[#E6EAEE]/70 py-6 md:py-8 overflow-x-hidden">
-          <div className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16">
-            <section
-              className="
-                grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch
-                lg:[grid-template-columns:1.35fr_1fr]
-                rounded-[24px]
-                min-h-[340px] md:min-h-[380px]
-              "
-            >
-              {/* PROFILE CARD */}
-              <div className="bg-[#0E5F85] text-white rounded-[20px] p-8 md:p-10 shadow ring-1 ring-white/10 h-full">
-                <div className="flex flex-col md:flex-row items-start gap-10">
-                  <img
-                    src={profile?.avatar_url || "/image/placeholder-doctor.png"}
-                    alt=""
-                    className="
-                      flex-none
-                      w-44 h-52
-                      sm:w-52 sm:h-60
-                      md:w-60 md:h-72
-                      xl:w-64 xl:h-80
-                      rounded-2xl object-cover ring-4 ring-[#2A7A9E] bg-white/5 shadow-lg
-                    "
-                  />
-                  <div className="flex-1">
-                    <h2 className="text-[clamp(30px,3.4vw,46px)] font-extrabold leading-tight tracking-tight">
-                      {profile?.name || "ডা."}
-                    </h2>
-                    <div className="mt-5 space-y-3 md:space-y-3.5 text-white/95 text-[clamp(16px,1.3vw,18px)] leading-relaxed">
-                      <div>
-                        <span className="font-semibold">বিশেষত্ব:</span>{" "}
-                        {profile?.specialization || "—"}
-                      </div>
-                      <div>
-                        <span className="font-semibold">উপস্থিতি:</span>{" "}
-                        {profile?.active ? "সক্রিয়" : "নিষ্ক্রিয়"}
-                      </div>
-                      <div>
-                        <span className="font-semibold">নিবন্ধন নং (BMDC):</span>{" "}
-                        {profile?.registration_no || "—"}
-                      </div>
-                      <div>
-                        <span className="font-semibold">চেম্বার:</span>{" "}
-                        {profile?.address || "—"}
-                      </div>
-                      <div>
-                        <span className="font-semibold">ভিজিটিং সময়:</span>{" "}
-                        {profile?.visiting_hours || "—"}
-                      </div>
-                      <div className="leading-relaxed">
-                        <span className="font-semibold">রেটিং:</span> ★{" "}
-                        {profile?.rating ?? 0}
-                        <span className="opacity-90">
-                          {" "}
-                          ({profile?.rating_count ?? 0} রিভিউ)
-                        </span>
-                      </div>
-                    </div>
+      <main className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 py-6">
+        <section className="bg-[#D9E2E6]/80 rounded-[28px] p-6 md:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.85fr] gap-6">
+            <div className="bg-[#0E5F85] text-white rounded-[24px] p-5 md:p-6 shadow-lg">
+              <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
+                <img
+                  src={profile?.avatar_url || "/image/placeholder-doctor.png"}
+                  alt=""
+                  className="w-52 h-64 rounded-[20px] object-cover bg-white"
+                />
+
+                <div className="flex-1 text-center md:text-left">
+                  <h2 className="text-3xl md:text-4xl font-extrabold mb-5">
+                    {profile?.name || "ডা."}
+                  </h2>
+
+                  <div className="space-y-3 text-xl leading-relaxed">
+                    <p>
+                      <b>স্পেশালিটি:</b> {profile?.specialization || "—"}
+                    </p>
+                    <p>
+                      <b>অ্যাভেইলেবিলিটি:</b>{" "}
+                      {profile?.active ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                    </p>
+                    <p>
+                      <b>রেজিস্ট্রেশন নং:</b>{" "}
+                      {profile?.registration_no || "—"}
+                    </p>
+                    <p>
+                      <b>চেম্বার:</b> {profile?.address || "—"}
+                    </p>
+                    <p>
+                      <b>ভিজিটিং আওয়ার:</b>{" "}
+                      {profile?.visiting_hours || "—"}
+                    </p>
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* INSIGHTS */}
-              <div className="bg-[#0E5F85] text-white rounded-[20px] p-8 md:p-10 shadow ring-1 ring-white/10 h-full">
-                <h3 className="text-[clamp(26px,2.8vw,40px)] font-extrabold leading-tight mb-6">
-                  ইনসাইটস / অ্যানালিটিক্স
-                </h3>
-                <ul className="space-y-3.5 text-white/95 text-[clamp(16px,1.35vw,20px)] leading-relaxed">
-                  <li className="flex items-baseline gap-2.5">
-                    <span className="opacity-95">আজকের রোগী:</span>
-                    <span className="font-extrabold text-white">{summary.todays_patients}</span>
-                  </li>
-                  <li className="flex items-baseline gap-2.5">
-                    <span className="opacity-95">অপেক্ষমান রিপোর্ট:</span>
-                    <span className="font-extrabold text-white">{summary.pending_reports}</span>
-                  </li>
-                  <li className="flex items-baseline gap-2.5">
-                    <span className="opacity-95">চলমান প্রেসক্রিপশন:</span>
-                    <span className="font-extrabold text-white">{summary.ongoing_rx}</span>
-                  </li>
-                  <li className="flex items-baseline gap-2.5">
-                    <span className="opacity-95">এই সপ্তাহে জরুরি কেস:</span>
-                    <span className="font-extrabold text-white">{summary.emergencies_week}</span>
-                  </li>
-                  <li className="flex items-baseline gap-2.5">
-                    <span className="opacity-95">শীর্ষ রোগনির্ণয় (সপ্তাহ):</span>
-                    <span className="font-semibold text-white leading-relaxed">
-                      {summary.top_diagnoses?.length
-                        ? summary.top_diagnoses
-                            .map((d) => `${d.diagnosis} (${d.percent}%)`)
-                            .join(", ")
-                        : "—"}
-                    </span>
-                  </li>
-                </ul>
-              </div>
-            </section>
+            <div className="bg-[#0E5F85] text-white rounded-[24px] p-6 shadow-lg">
+              <h3 className="text-3xl md:text-4xl font-extrabold mb-6">
+                ইনসাইটস / অ্যানালিটিক্স
+              </h3>
+
+              <ul className="space-y-4 text-xl">
+                <li>• সম্পন্ন ভিজিট: {summary.todays_patients}</li>
+                <li>• অপেক্ষমাণ রিপোর্ট: {summary.pending_reports}টি</li>
+                <li>• চলমান প্রেসক্রিপশন: {summary.ongoing_rx}টি</li>
+                <li>• নতুন রিকোয়েস্ট: {summary.emergencies_week}</li>
+                <li>
+                  • শীর্ষ রোগনির্ণয়:{" "}
+                  {summary.top_diagnoses?.length
+                    ? summary.top_diagnoses
+                      .map((d) => `${d.diagnosis} (${d.percent}%)`)
+                      .join(", ")
+                    : "—"}
+                </li>
+              </ul>
+            </div>
           </div>
-        </div>
+        </section>
 
-        {/* APPOINTMENTS */}
-        <section className="mt-8">
-          <div
-            className="
-              bg-[#D9E2E6]
-              rounded-[24px]
-              shadow ring-1 ring-black/5
-              px-6 md:px-8 py-6
-              flex flex-col
-            "
-            style={{ maxHeight: "calc(100vh - 64px - 96px - 48px)" }}
-          >
-            <h3 className="text-2xl md:text-3xl font-extrabold text-gray-900">
-              আজকের অ্যাপয়েন্টমেন্ট (লিস্ট)
+        <section className="mt-8 grid grid-cols-1 md:grid-cols-4 gap-6">
+          <KpiCard title="আজকের রোগী" value={summary.todays_patients} />
+          <KpiCard title="আজকের জরুরি কেস" value={summary.emergencies_week} />
+          <KpiCard title="অনলাইন কনসালটেশন" value={onlineList.length} />
+          <KpiCard title="আপনার রেটিং" value={`${avgReviewRating}/5`} />
+        </section>
+
+        <section className="mt-8 bg-[#CAD3D2]/90 rounded-[24px] px-8 py-5 shadow-lg relative">
+          <div className="flex items-center justify-center relative mb-6">
+            <h3 className="text-4xl font-extrabold text-[#0E5F85]">
+              আজকের অ্যাপয়েন্টমেন্ট
             </h3>
 
-            <ul className="mt-4 space-y-3 flex-1 overflow-auto pr-1">
-              {todayAppts.length === 0 && (
-                <li className="p-4 rounded-xl border border-[#B8C7CF] text-center text-[#335766] bg-white/60">
-                  আজ কোনো অ্যাপয়েন্টমেন্ট নেই
-                </li>
-              )}
-
-              {todayAppts.map((a, i) => {
-                const t = new Date(a.scheduled_at).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
-                const isPending = a.status === "Pending";
-                return (
-                  <li
-                    key={a.id}
-                    className="p-4 rounded-2xl border border-[#B8C7CF] bg-white/70 hover:bg-white transition grid grid-cols-1 md:grid-cols-5 gap-3 items-center"
-                  >
-                    <div className="md:col-span-2">
-                      <span className="font-semibold text-[#143C4F]">
-                        {i + 1}. {a.patient_name}
-                      </span>
-                    </div>
-                    <div className="font-medium text-[#143C4F]">{t}</div>
-                    <div className="text-[#143C4F]">{a.status}</div>
-
-                    <div className="flex gap-2 justify-start md:justify-end">
-                      <button className="px-4 py-1.5 rounded-full bg-[#2A6CA6] text-white hover:opacity-90 text-sm">
-                        দেখুন
-                      </button>
-
-                      {isPending ? (
-                        <>
-                          <button
-                            className="px-4 py-1.5 rounded-full bg-[#48B06A] text-white hover:opacity-90 text-sm"
-                            onClick={() => setStatus(a.id, "Accepted")}
-                          >
-                            গ্রহণ
-                          </button>
-                          <button
-                            className="px-4 py-1.5 rounded-full bg-[#E85D2A] text-white hover:opacity-90 text-sm"
-                            onClick={() => setStatus(a.id, "Declined")}
-                          >
-                            মুছুন
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          className="px-4 py-1.5 rounded-full bg-[#E85D2A] text-white hover:opacity-90 text-sm"
-                          onClick={() => setStatus(a.id, "Completed")}
-                        >
-                          মুছুন
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <button className="absolute right-0 px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
+              আরও দেখুন
+            </button>
           </div>
+
+          {todayAppts.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-white/80 text-center font-semibold text-[#0E5F85]">
+              আজ কোনো অ্যাপয়েন্টমেন্ট নেই
+            </div>
+          ) : (
+            <div className="relative px-8">
+              <button
+                type="button"
+                onClick={prevApptPage}
+                className="absolute left-0 top-1/2 -translate-y-1/2 text-[#0E5F85] text-6xl font-bold z-10"
+              >
+                ‹
+              </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+                {visibleAppts.map((a) => {
+                  const time = a.scheduled_at
+                    ? new Date(a.scheduled_at).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })
+                    : "—";
+
+                  return (
+                    <div
+                      key={a.id}
+                      className="bg-white rounded-[18px] p-3 shadow-md flex gap-3 items-center min-h-[130px]"
+                    >
+                      <img
+                        src={a.patient_avatar || "/image/avatar-patient.png"}
+                        alt=""
+                        className="w-24 h-24 rounded-[14px] object-cover bg-gray-100"
+                      />
+
+                      <div className="flex-1 text-[#0E5F85] min-w-0">
+                        <h4 className="font-extrabold text-xl leading-tight truncate">
+                          {a.patient_name || "রোগী"}
+                        </h4>
+
+                        <p className="font-bold text-base">সময় : {time}</p>
+
+                        <p className="font-bold text-base">
+                          স্ট্যাটাস :{" "}
+                          {a.status === "Pending"
+                            ? "অপেক্ষমাণ"
+                            : a.status === "Accepted"
+                              ? "গৃহীত"
+                              : a.status === "Completed"
+                                ? "সম্পন্ন"
+                                : a.status === "Declined"
+                                  ? "বাতিল"
+                                  : a.status || "—"}
+                        </p>
+
+                        <div className="mt-2 flex gap-2 flex-wrap">
+                          <button className="px-3 py-1 rounded-lg bg-[#0E5F85] text-white text-sm font-bold">
+                            বিস্তারিত
+                          </button>
+
+                          {a.status === "Pending" && (
+                            <>
+                              <button
+                                onClick={() => setStatus(a.id, "Accepted")}
+                                className="px-3 py-1 rounded-lg bg-green-600 text-white text-sm font-bold"
+                              >
+                                ✓
+                              </button>
+
+                              <button
+                                onClick={() => setStatus(a.id, "Declined")}
+                                className="px-3 py-1 rounded-lg bg-red-500 text-white text-sm font-bold"
+                              >
+                                🗑
+                              </button>
+                            </>
+                          )}
+
+                          {a.status === "Accepted" && (
+                            <button
+                              onClick={() => setStatus(a.id, "Completed")}
+                              className="px-3 py-1 rounded-lg bg-blue-700 text-white text-sm font-bold"
+                            >
+                              সম্পন্ন
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={nextApptPage}
+                className="absolute right-0 top-1/2 -translate-y-1/2 text-[#0E5F85] text-6xl font-bold z-10"
+              >
+                ›
+              </button>
+
+              <div className="flex justify-center gap-1 mt-4">
+                {Array.from({ length: apptTotalPages }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={`w-2 h-2 rounded-full ${i === apptPage ? "bg-[#0E5F85]" : "bg-white"
+                      }`}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-[#CAD3D2]/90 rounded-[24px] px-7 py-5 shadow-lg">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-4xl font-extrabold text-[#0E5F85]">
+                অনলাইন কনসালটেশন
+              </h3>
+              <button className="px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
+                আরও দেখুন
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {onlineList.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-white text-[#0E5F85] text-center font-bold">
+                  কোনো অনলাইন কনসালটেশন নেই
+                </div>
+              ) : (
+                onlineList.map((c) => {
+                  const time = c.scheduled_at
+                    ? new Date(c.scheduled_at).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })
+                    : "—";
+
+                  return (
+                    <div
+                      key={c.id}
+                      className="p-3 bg-white rounded-xl flex items-center gap-3 shadow"
+                    >
+                      <img
+                        src={c.patient_avatar || "/image/avatar-patient.png"}
+                        alt=""
+                        className="w-20 h-16 rounded-lg object-cover"
+                      />
+
+                      <div className="flex-1 text-[#0E5F85]">
+                        <div className="font-extrabold text-xl">
+                          {c.patient_name || "রোগী"}
+                        </div>
+                        <div className="font-bold">সময় : {time}</div>
+                        <div className="font-bold">
+                          স্ট্যাটাস :{" "}
+                          {c.status === "Pending"
+                            ? "অপেক্ষমাণ"
+                            : c.status === "Accepted"
+                              ? "গৃহীত"
+                              : c.status === "Completed"
+                                ? "সম্পন্ন"
+                                : c.status === "Cancelled"
+                                  ? "বাতিল"
+                                  : c.status || "—"}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-2">
+                        <button className="bg-[#0E5F85] text-white px-5 py-1 rounded-lg font-bold">
+                          🎥 শুরু করুন
+                        </button>
+                        <button className="bg-[#0E5F85] text-white px-5 py-1 rounded-lg font-bold">
+                          রিপোর্ট দেখুন
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div className="bg-[#CAD3D2]/90 rounded-[24px] px-7 py-5 shadow-lg">
+            <h3 className="text-4xl font-extrabold text-[#0E5F85] mb-5">
+              রোগীর রিভিউ
+            </h3>
+
+            {reviews.length === 0 ? (
+              <div className="bg-white rounded-[22px] p-6 shadow-md text-[#0E5F85] text-center font-bold">
+                কোনো রিভিউ নেই
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {reviews.map((r) => (
+                  <div
+                    key={r.id}
+                    className="bg-white rounded-[22px] p-5 shadow-md text-[#0E5F85]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={r.avatar_url || "/image/avatar-patient.png"}
+                        alt=""
+                        className="w-12 h-12 rounded-full object-cover"
+                      />
+                      <div className="font-extrabold text-xl">
+                        ⭐ {r.rating}/5 — {r.patient_name || "রোগী"}
+                      </div>
+                    </div>
+
+                    <p className="mt-3 text-lg font-semibold">
+                      “{r.comment || "—"}”
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="mt-8 bg-[#D9E2E6]/90 rounded-[28px] px-6 py-6 shadow-lg">
+          <h3 className="text-3xl md:text-4xl font-extrabold text-[#0E5F85] mb-5">
+            সংযুক্ত হাসপাতাল
+          </h3>
+
+          {assignedHospitals.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-white/80 text-center font-semibold">
+              এখনো কোনো হাসপাতালে সংযুক্ত নন
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {assignedHospitals.map((h, i) => (
+                <div
+                  key={h.id}
+                  className="bg-white rounded-2xl p-4 flex items-center justify-between shadow"
+                >
+                  <div>
+                    <h4 className="text-xl font-extrabold text-[#0E5F85]">
+                      {i + 1}. {h.name}
+                    </h4>
+                    <p>
+                      {h.hospital_type || "—"} • {h.phone || "—"} •{" "}
+                      {h.email || "—"}
+                    </p>
+                    <p>{h.address || "—"}</p>
+                  </div>
+
+                  <span className="px-4 py-1 rounded-full bg-green-600 text-white font-bold">
+                    Assigned
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </main>
 
-      {/* FOOTER */}
       <footer className="bg-[#0B3D56] text-white text-center text-sm py-4 px-4">
         © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
       </footer>
+    </div>
+  );
+}
+
+function KpiCard({ title, value }) {
+  return (
+    <div className="bg-[#D9E2E6] rounded-[24px] py-6 px-4 text-center shadow-md">
+      <div className="text-2xl md:text-3xl font-extrabold text-[#0E5F85]">
+        {title}
+      </div>
+      <div className="text-3xl md:text-4xl font-extrabold text-[#0E5F85] mt-2">
+        {value}
+      </div>
     </div>
   );
 }
