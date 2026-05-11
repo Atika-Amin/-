@@ -5,6 +5,7 @@ import multer from "multer";
 import path from "node:path";
 import fs from "node:fs";
 import bcrypt from "bcryptjs";
+import { requireAuth } from "../auth.js";
 
 
 const router = express.Router();
@@ -85,7 +86,7 @@ router.get("/doctors/search", async (req, res) => {
 /* ------------------------------ PROFILE API ------------------------------ */
 
 // GET /api/doctor/profile/:id
-router.get("/doctor/profile/:id", async (req, res) => {
+router.get("/doctor/profile/:id", requireAuth, async (req, res) =>  {
   try {
     const id = Number(req.params.id);
     const [rows] = await pool.query(
@@ -104,7 +105,7 @@ router.get("/doctor/profile/:id", async (req, res) => {
 });
 
 // PUT /api/doctor/profile/:id
-router.put("/doctor/profile/:id", async (req, res) => {
+router.put("/doctor/profile/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const updatable = [
@@ -131,7 +132,7 @@ router.put("/doctor/profile/:id", async (req, res) => {
 
 // GET /api/doctor/invites?doctor_user_id=123&status=pending|accepted|declined (default: pending)
 // GET /api/doctor/invites?doctor_user_id=123&status=pending|accepted|declined (default: pending)
-router.get("/doctor/invites", async (req, res) => {
+router.get("/doctor/invites", requireAuth, async (req, res) => {
   try {
     const doctor_user_id = Number(req.query.doctor_user_id || 0);
     if (!doctor_user_id) return res.status(400).json({ ok: false, error: "doctor_user_id required" });
@@ -194,7 +195,7 @@ router.get("/doctor/invites", async (req, res) => {
 });
 
 // GET /api/doctor/invites/count?doctor_user_id=123
-router.get("/doctor/invites/count", async (req, res) => {
+router.get("/doctor/invites/count", requireAuth, async (req, res) => {
   try {
     const doctor_user_id = Number(req.query.doctor_user_id || 0);
     if (!doctor_user_id) return res.status(400).json({ ok: false, error: "doctor_user_id required" });
@@ -212,7 +213,7 @@ router.get("/doctor/invites/count", async (req, res) => {
 
 
 // POST /api/doctor/profile/:id/avatar   (form-data: avatar=<file>)
-router.post("/doctor/profile/:id/avatar", upload.single("avatar"), async (req, res) => {
+router.post("/doctor/profile/:id/avatar", requireAuth, upload.single("avatar"), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!req.file) return res.status(400).json({ ok: false, error: "No file uploaded" });
@@ -234,75 +235,104 @@ router.post("/doctor/profile/:id/avatar", upload.single("avatar"), async (req, r
 /* --------------------------- DASHBOARD SUMMARY --------------------------- */
 
 // GET /api/doctor/dashboard/summary?doctor_id=123
+// GET /api/doctor/dashboard/summary?doctor_id=123
 router.get("/doctor/dashboard/summary", async (req, res) => {
   try {
     const doctor_id = Number(req.query.doctor_id || 0);
-    if (!doctor_id) return res.status(400).json({ ok:false, error:"doctor_id required" });
 
-    const [s1] = await pool.query("SELECT CURDATE() AS s");
-    const [s2] = await pool.query("SELECT DATE_ADD(CURDATE(), INTERVAL 1 DAY) AS e");
-    const dayStart = s1[0].s, dayEnd = s2[0].e;
+    if (!doctor_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "doctor_id required",
+      });
+    }
 
-    const [r1] = await pool.query(
-      `SELECT COUNT(DISTINCT patient_user_id) AS cnt
-       FROM doctor_appointments
-       WHERE doctor_id = ? AND scheduled_at >= ? AND scheduled_at < ?
-         AND status IN ('Accepted','Completed')`,
-      [doctor_id, dayStart, dayEnd]
-    );
-    const todays_patients = r1[0]?.cnt ?? 0;
-
-    const [r2] = await pool.query(
-      `SELECT COUNT(*) AS cnt FROM doctor_reports WHERE doctor_id = ? AND status = 'Pending'`,
+    const [todayRows] = await pool.query(
+      `SELECT
+         a.id,
+         a.doctor_id,
+         a.patient_user_id,
+         a.scheduled_at,
+         a.status,
+         a.created_at,
+         p.name AS patient_name,
+         p.phone AS patient_phone,
+         p.email AS patient_email,
+         p.avatar_url AS patient_avatar
+       FROM doctor_appointments a
+       LEFT JOIN patient_users p ON p.id = a.patient_user_id
+       WHERE a.doctor_id = ?
+         AND DATE(a.scheduled_at) = CURDATE()
+       ORDER BY a.scheduled_at ASC`,
       [doctor_id]
     );
-    const pending_reports = r2[0]?.cnt ?? 0;
 
-    const [r3] = await pool.query(
-      `SELECT COUNT(*) AS cnt FROM doctor_prescriptions WHERE doctor_id = ? AND status = 'Ongoing'`,
-      [doctor_id]
-    );
-    const ongoing_rx = r3[0]?.cnt ?? 0;
+    const todays_patients = todayRows.length;
 
-    const [r4] = await pool.query(
+    const [[pendingReportRow]] = await pool.query(
       `SELECT COUNT(*) AS cnt
-       FROM doctor_emergencies
-       WHERE doctor_id = ? AND YEARWEEK(handled_at, 1) = YEARWEEK(CURDATE(), 1)`,
+       FROM doctor_reports
+       WHERE doctor_id = ?
+         AND status = 'Pending'`,
       [doctor_id]
     );
-    const emergencies_week = r4[0]?.cnt ?? 0;
 
-    const [dx] = await pool.query(
-      `SELECT diagnosis, COUNT(*) c
+    const [[ongoingRxRow]] = await pool.query(
+      `SELECT COUNT(*) AS cnt
        FROM doctor_prescriptions
        WHERE doctor_id = ?
-         AND YEARWEEK(created_at, 1) = YEARWEEK(CURDATE(), 1)
-         AND diagnosis IS NOT NULL AND diagnosis <> ''
+         AND status = 'Ongoing'`,
+      [doctor_id]
+    );
+
+    const [[emergencyRow]] = await pool.query(
+      `SELECT COUNT(*) AS cnt
+       FROM doctor_emergencies
+       WHERE doctor_id = ?
+         AND handled_at >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+         AND handled_at < DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)`,
+      [doctor_id]
+    );
+
+    const [diagnosisRows] = await pool.query(
+      `SELECT diagnosis, COUNT(*) AS count
+       FROM doctor_prescriptions
+       WHERE doctor_id = ?
+         AND diagnosis IS NOT NULL
+         AND diagnosis <> ''
+         AND created_at >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+         AND created_at < DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)
        GROUP BY diagnosis
-       ORDER BY c DESC
+       ORDER BY count DESC
        LIMIT 5`,
       [doctor_id]
     );
-    const totalDx = dx.reduce((s, r) => s + r.c, 0) || 1;
-    const top_diagnoses = dx.map(r => ({ diagnosis: r.diagnosis, percent: Math.round(r.c*100/totalDx) }));
 
-    const [appts] = await pool.query(
-      `SELECT a.id, a.scheduled_at, a.status, pu.name AS patient_name
-       FROM doctor_appointments a
-       JOIN patient_users pu ON pu.id = a.patient_user_id
-       WHERE a.doctor_id = ? AND a.scheduled_at >= ? AND a.scheduled_at < ?
-       ORDER BY a.scheduled_at ASC`,
-      [doctor_id, dayStart, dayEnd]
-    );
+    const totalDx = diagnosisRows.reduce((sum, row) => sum + Number(row.count || 0), 0) || 1;
+
+    const top_diagnoses = diagnosisRows.map((row) => ({
+      diagnosis: row.diagnosis,
+      count: Number(row.count || 0),
+      percent: Math.round((Number(row.count || 0) * 100) / totalDx),
+    }));
 
     res.json({
-      ok:true,
-      summary: { todays_patients, pending_reports, ongoing_rx, emergencies_week, top_diagnoses },
-      appointments_today: appts
+      ok: true,
+      summary: {
+        todays_patients,
+        pending_reports: Number(pendingReportRow?.cnt || 0),
+        ongoing_rx: Number(ongoingRxRow?.cnt || 0),
+        emergencies_week: Number(emergencyRow?.cnt || 0),
+        top_diagnoses,
+      },
+      appointments_today: todayRows,
     });
   } catch (e) {
     console.error(e);
-    res.status(500).json({ ok:false, error:"Failed to load summary" });
+    res.status(500).json({
+      ok: false,
+      error: "Failed to load doctor dashboard summary",
+    });
   }
 });
 
@@ -323,7 +353,7 @@ router.patch("/doctor/appointments/:id/status", async (req, res) => {
 });
 
 // PATCH /api/doctor/invites/:id/respond  { action: "Accepted" | "Declined" }
-router.patch("/doctor/invites/:id/respond", async (req, res) => {
+router.patch("/doctor/invites/:id/respond", requireAuth, async (req, res) => {
   const conn = await pool.getConnection();
   try {
     const id = Number(req.params.id);
@@ -507,7 +537,7 @@ router.get("/doctor/notifications", async (req, res) => {
 
 // PATCH /api/doctor/profile/:id/password
 // (also add a POST alias in case the host/proxy blocks PATCH)
-router.patch("/doctor/profile/:id/password", async (req, res) => {
+router.patch("/doctor/profile/:id/password", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { new_password } = req.body || {};
@@ -535,7 +565,7 @@ router.patch("/doctor/profile/:id/password", async (req, res) => {
 });
 
 // Optional POST alias if your infra blocks PATCH
-router.post("/doctor/profile/:id/password", async (req, res) => {
+router.post("/doctor/profile/:id/password", requireAuth, async (req, res) => {
   // Just reuse the same logic by calling the handler above indirectly,
   // or duplicate the exact code — here we duplicate for clarity.
   try {
@@ -564,6 +594,95 @@ router.post("/doctor/profile/:id/password", async (req, res) => {
   }
 });
 
+// GET /api/doctor/assigned-hospitals?doctor_id=123
+router.get("/doctor/assigned-hospitals", async (req, res) => {
+  try {
+    const doctor_id = Number(req.query.doctor_id || 0);
+
+    if (!doctor_id) {
+      return res.status(400).json({ ok: false, error: "doctor_id required" });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+         h.id,
+         h.name,
+         h.phone,
+         h.email,
+         h.address,
+         h.hospital_type,
+         h.avatar_url,
+         l.status,
+         l.updated_at
+       FROM hospital_doctor_links l
+       JOIN hospital_users h ON h.id = l.hospital_id
+       WHERE l.doctor_user_id = ?
+         AND l.status = 'accepted'
+       ORDER BY l.updated_at DESC`,
+      [doctor_id]
+    );
+
+    res.json({ ok: true, data: rows });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false, error: "Failed to load assigned hospitals" });
+  }
+});
+
+router.get("/doctor/online-consultations", async (req, res) => {
+  try {
+    const doctor_id = Number(req.query.doctor_id || 0);
+
+    if (!doctor_id) {
+      return res.status(400).json({ ok: false, error: "doctor_id required" });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+        c.*,
+        p.name AS patient_name,
+        p.avatar_url AS patient_avatar
+       FROM doctor_online_consultations c
+       LEFT JOIN patient_users p ON p.id = c.patient_user_id
+       WHERE c.doctor_id = ?
+       ORDER BY c.scheduled_at ASC`,
+      [doctor_id]
+    );
+
+    res.json({ ok: true, data: rows });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false });
+  }
+});
+
+router.get("/doctor/reviews", async (req, res) => {
+  try {
+    const doctor_id = Number(req.query.doctor_id || 0);
+
+    if (!doctor_id) {
+      return res.status(400).json({ ok: false });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+        r.*,
+        p.name AS patient_name,
+        p.avatar_url
+       FROM doctor_reviews r
+       LEFT JOIN patient_users p ON p.id = r.patient_user_id
+       WHERE r.doctor_id = ?
+       ORDER BY r.created_at DESC
+       LIMIT 5`,
+      [doctor_id]
+    );
+
+    res.json({ ok: true, data: rows });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false });
+  }
+});
 
 
 export default router;
