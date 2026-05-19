@@ -468,9 +468,7 @@ ALTER TABLE doctor_users
 -- =========================
 
 ALTER TABLE doctor_appointments
-  MODIFY scheduled_at DATETIME NULL;
-
-ALTER TABLE doctor_appointments
+  MODIFY scheduled_at DATETIME NULL,
   ADD COLUMN patient_name VARCHAR(120) NULL AFTER patient_user_id,
   ADD COLUMN age INT NULL AFTER patient_name,
   ADD COLUMN gender ENUM('male','female','other') NULL AFTER age,
@@ -489,3 +487,10 @@ ALTER TABLE doctor_appointments
 
 ALTER TABLE notifications
   MODIFY user_type ENUM('doctor','hospital','patient') NOT NULL;
+
+ALTER TABLE doctor_appointments
+ADD COLUMN approval_owner ENUM('hospital','doctor') NOT NULL DEFAULT 'doctor'
+AFTER status;
+
+ALTER TABLE doctor_appointments
+ADD COLUMN reports_json JSON NULL;
