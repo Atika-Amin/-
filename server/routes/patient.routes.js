@@ -18,6 +18,8 @@ const __dirname = path.dirname(__filename);
 const UPLOADS_ROOT = path.join(__dirname, "..", "uploads");
 const AVATAR_DIR = path.join(UPLOADS_ROOT, "avatars");
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
+const REPORT_DIR = path.join(UPLOADS_ROOT, "appointment_reports");
+fs.mkdirSync(REPORT_DIR, { recursive: true });
 
 /* ---------- Helpers ---------- */
 const byEmailOrPhone = (table) =>
@@ -58,6 +60,28 @@ const uploadAvatar = multer({
   storage,
   fileFilter,
   limits: { fileSize: 3 * 1024 * 1024 },
+});
+
+const reportStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, REPORT_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || "");
+    const uid = req.user?.sub || "anon";
+    cb(null, `report-${uid}-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+  },
+});
+
+const reportUpload = multer({
+  storage: reportStorage,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const t = (file.mimetype || "").toLowerCase();
+    const ok =
+      t.startsWith("image/") ||
+      t === "application/pdf";
+
+    cb(ok ? null : new Error("Only image/PDF allowed"), ok);
+  },
 });
 
 /* ====================================================================
@@ -512,26 +536,46 @@ router.get("/patient/doctors/recommended", requireAuth, async (req, res) => {
 
     const [rows] = await pool.query(
       `SELECT 
-         id,
-         name,
-         specialization AS specialty,
-         address AS hospital,
-         avatar_url,
-         rating,
-         rating_count,
-         visiting_hours
-       FROM doctor_users
-       WHERE active = 1
-       ORDER BY rating DESC, rating_count DESC, id DESC
-       LIMIT 5`
+         du.id,
+         du.name,
+         du.degree,
+         du.specialization AS specialty,
+         du.avatar_url,
+         du.rating,
+         du.rating_count,
+         du.visiting_hours,
+         du.working_hospital_name,
+         du.address AS hospital,
+
+         hu.id AS hospital_id,
+         hu.name AS hospital_name,
+         hu.address AS hospital_address
+
+       FROM doctor_users du
+
+       LEFT JOIN hospital_doctor_links hdl
+         ON hdl.doctor_user_id = du.id
+        AND hdl.status = 'accepted'
+
+       LEFT JOIN hospital_users hu
+         ON hu.id = hdl.hospital_id
+
+       WHERE du.active = 1
+
+       ORDER BY
+         du.rating DESC,
+         du.rating_count DESC,
+         du.id DESC
+
+       LIMIT 3`
     );
 
-    const doctors = rows.map((d) => ({
-      ...d,
-      distance_km: null,
-    }));
-
-    res.json({ doctors });
+    res.json({
+      doctors: rows.map((d) => ({
+        ...d,
+        distance_km: null,
+      })),
+    });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Failed to load doctors" });
@@ -697,56 +741,69 @@ router.get("/patient/doctors/:doctorId", requireAuth, async (req, res) => {
 
     const [rows] = await pool.query(
       `SELECT 
-         id,
-         name,
-         degree,
-         specialization AS specialty,
-         address AS hospital,
-         avatar_url,
-         rating,
-         rating_count,
-         visiting_hours
-       FROM doctor_users
-       WHERE id = ?
+         du.id,
+         du.name,
+         du.degree,
+         du.specialization AS specialty,
+         du.avatar_url,
+         du.rating,
+         du.rating_count,
+         du.visiting_hours,
+         du.working_hospital_name,
+         du.address AS hospital,
+
+         hu.id AS hospital_id,
+         hu.name AS hospital_name,
+         hu.address AS hospital_address
+
+       FROM doctor_users du
+
+       LEFT JOIN hospital_doctor_links hdl
+         ON hdl.doctor_user_id = du.id
+        AND hdl.status = 'accepted'
+
+       LEFT JOIN hospital_users hu
+         ON hu.id = hdl.hospital_id
+
+       WHERE du.id = ?
+         AND du.active = 1
+
        LIMIT 1`,
       [req.params.doctorId]
     );
 
     if (!rows.length) {
-      return res.status(404).json({ error: "Doctor not found" });
+      return res.status(404).json({
+        error: "Doctor not found",
+      });
     }
 
-    res.json({ doctor: rows[0] });
+    res.json({
+      doctor: rows[0],
+    });
   } catch (e) {
     console.error(e);
-    res.status(500).json({ error: "Failed to load doctor" });
+
+    res.status(500).json({
+      error: "Failed to load doctor",
+    });
   }
 });
 
-router.post("/patient/appointments/request", requireAuth, async (req, res) => {
-  try {
-    if (!requirePatient(req, res)) return;
+router.post(
+  "/patient/appointments/request",
+  requireAuth,
+  reportUpload.array("reports", 10),
+  async (req, res) => {
+    const conn = await pool.getConnection();
 
-    const {
-      doctor_id,
-      patient_name,
-      age,
-      gender,
-      blood_group,
-      email,
-      phone,
-      symptoms,
-      appointment_type,
-      appointment_date,
-      appointment_time,
-    } = req.body;
+    try {
+      if (!requirePatient(req, res)) {
+        conn.release();
+        return;
+      }
 
-    await pool.query(
-      `INSERT INTO doctor_appointments
-       (patient_user_id, doctor_id, patient_name, age, gender, blood_group, email, phone, symptoms, appointment_type, appointment_date, appointment_time, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')`,
-      [
-        req.user.sub,
+      const {
         doctor_id,
         patient_name,
         age,
@@ -758,15 +815,163 @@ router.post("/patient/appointments/request", requireAuth, async (req, res) => {
         appointment_type,
         appointment_date,
         appointment_time,
-      ]
-    );
+      } = req.body;
 
-    res.status(201).json({ message: "Appointment requested" });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: "Failed to request appointment" });
+      const uploadedReports =
+        req.files?.map((f) => `/uploads/appointment_reports/${f.filename}`) ||
+        [];
+
+      await conn.beginTransaction();
+
+      const [[doctor]] = await conn.query(
+        `SELECT id, name
+         FROM doctor_users
+         WHERE id = ?
+         LIMIT 1`,
+        [doctor_id]
+      );
+
+      if (!doctor) {
+        await conn.rollback();
+        conn.release();
+        return res.status(404).json({ error: "Doctor not found" });
+      }
+
+      const [hospitals] = await conn.query(
+        `SELECT hdl.hospital_id, hu.name AS hospital_name
+         FROM hospital_doctor_links hdl
+         JOIN hospital_users hu ON hu.id = hdl.hospital_id
+         WHERE hdl.doctor_user_id = ?
+           AND hdl.status = 'accepted'`,
+        [doctor_id]
+      );
+
+      const approvalOwner = hospitals.length > 0 ? "hospital" : "doctor";
+      const scheduledAt = `${appointment_date} ${appointment_time}`;
+
+      const [result] = await conn.query(
+        `INSERT INTO doctor_appointments
+         (
+           doctor_id,
+           patient_user_id,
+           patient_name,
+           age,
+           gender,
+           blood_group,
+           email,
+           phone,
+           symptoms,
+           appointment_type,
+           appointment_date,
+           appointment_time,
+           scheduled_at,
+           status,
+           approval_owner,
+           reports_json
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)`,
+        [
+          doctor_id,
+          req.user.sub,
+          patient_name,
+          age,
+          gender,
+          blood_group,
+          email,
+          phone,
+          symptoms,
+          appointment_type,
+          appointment_date,
+          appointment_time,
+          scheduledAt,
+          approvalOwner,
+          JSON.stringify(uploadedReports),
+        ]
+      );
+
+      const appointmentId = result.insertId;
+
+      if (hospitals.length > 0) {
+        for (const hospital of hospitals) {
+          await conn.query(
+            `INSERT INTO notifications
+             (user_type, user_id, title, body, is_read, created_at)
+             VALUES ('hospital', ?, ?, ?, 0, NOW())`,
+            [
+              hospital.hospital_id,
+              "নতুন অ্যাপয়েন্টমেন্ট রিকোয়েস্ট",
+              `${patient_name} ডা. ${doctor.name}-এর জন্য অ্যাপয়েন্টমেন্ট রিকোয়েস্ট করেছেন।`,
+            ]
+          );
+
+          try {
+            global._emitTo?.(
+              "hospital",
+              Number(hospital.hospital_id),
+              "appointment:new",
+              {
+                appointment_id: appointmentId,
+                doctor_id,
+                patient_name,
+                approval_owner: "hospital",
+                reports: uploadedReports,
+                created_at: new Date().toISOString(),
+              }
+            );
+          } catch {}
+        }
+      } else {
+        await conn.query(
+          `INSERT INTO notifications
+           (user_type, user_id, title, body, is_read, created_at)
+           VALUES ('doctor', ?, ?, ?, 0, NOW())`,
+          [
+            doctor_id,
+            "নতুন অ্যাপয়েন্টমেন্ট রিকোয়েস্ট",
+            `${patient_name} আপনার জন্য অ্যাপয়েন্টমেন্ট রিকোয়েস্ট করেছেন।`,
+          ]
+        );
+
+        try {
+          global._emitTo?.("doctor", Number(doctor_id), "appointment:new", {
+            appointment_id: appointmentId,
+            doctor_id,
+            patient_name,
+            approval_owner: "doctor",
+            reports: uploadedReports,
+            created_at: new Date().toISOString(),
+          });
+        } catch {}
+      }
+
+      await conn.commit();
+      conn.release();
+
+      res.status(201).json({
+        ok: true,
+        appointment_id: appointmentId,
+        approval_owner: approvalOwner,
+        reports: uploadedReports,
+        message:
+          approvalOwner === "hospital"
+            ? "Appointment sent to hospital"
+            : "Appointment sent to doctor",
+      });
+    } catch (e) {
+      try {
+        await conn.rollback();
+      } catch {}
+
+      conn.release();
+      console.error(e);
+
+      res.status(500).json({
+        ok: false,
+        error: "Failed to request appointment",
+      });
+    }
   }
-});
+);
 
 router.get("/patient/notifications/count", requireAuth, async (req, res) => {
   try {
@@ -776,7 +981,7 @@ router.get("/patient/notifications/count", requireAuth, async (req, res) => {
       `SELECT COUNT(*) AS count
        FROM notifications
        WHERE user_id = ?
-         AND user_type = 'doctor'
+         AND user_type = 'patient'
          AND is_read = 0`,
       [req.user.sub]
     );

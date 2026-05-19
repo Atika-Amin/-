@@ -807,4 +807,55 @@ router.get("/doctor/assigned-hospitals", async (req, res) => {
   }
 });
 
+router.get("/doctor/appointments/pending", async (req, res) => {
+  try {
+    const doctor_id = Number(req.query.doctor_id || 0);
+
+    if (!doctor_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "doctor_id required",
+      });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+         id,
+         doctor_id,
+         patient_user_id,
+         patient_name,
+         age,
+         gender,
+         blood_group,
+         email,
+         phone,
+         symptoms,
+         appointment_type,
+         appointment_date,
+         appointment_time,
+         scheduled_at,
+         status,
+         approval_owner,
+         created_at
+       FROM doctor_appointments
+       WHERE doctor_id = ?
+         AND status = 'Pending'
+         AND approval_owner = 'doctor'
+       ORDER BY created_at DESC`,
+      [doctor_id]
+    );
+
+    res.json({
+      ok: true,
+      appointments: rows,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({
+      ok: false,
+      error: "Failed to load pending appointments",
+    });
+  }
+});
+
 export default router;

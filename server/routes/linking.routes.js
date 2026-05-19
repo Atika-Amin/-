@@ -140,30 +140,67 @@ router.post("/linking/respond", async (req, res) => {
       [newStatus, invite_id]
     );
 
-    if (action === "accept") {
-      // upsert link row
-      const [[link]] = await conn.query(
-        `SELECT id, status FROM hospital_doctor_links
-         WHERE hospital_id = ? AND doctor_user_id = ? LIMIT 1`,
-        [inv.hospital_id, inv.doctor_user_id]
-      );
+if (action === "accept") {
+  const [[link]] = await conn.query(
+    `SELECT id, status FROM hospital_doctor_links
+     WHERE hospital_id = ? AND doctor_user_id = ? LIMIT 1`,
+    [inv.hospital_id, inv.doctor_user_id]
+  );
 
-      if (!link) {
-        await conn.query(
-          `INSERT INTO hospital_doctor_links
-           (hospital_id, doctor_user_id, status, created_at, updated_at)
-           VALUES (?, ?, 'accepted', NOW(), NOW())`,
-          [inv.hospital_id, inv.doctor_user_id]
-        );
-      } else if (link.status !== "accepted") {
-        await conn.query(
-          `UPDATE hospital_doctor_links
-           SET status = 'accepted', updated_at = NOW()
-           WHERE id = ?`,
-          [link.id]
-        );
-      }
+  if (!link) {
+    await conn.query(
+      `INSERT INTO hospital_doctor_links
+       (hospital_id, doctor_user_id, status, created_at, updated_at)
+       VALUES (?, ?, 'accepted', NOW(), NOW())`,
+      [inv.hospital_id, inv.doctor_user_id]
+    );
+  } else {
+    await conn.query(
+      `UPDATE hospital_doctor_links
+       SET status = 'accepted', updated_at = NOW()
+       WHERE id = ?`,
+      [link.id]
+    );
+  }
+
+  const [[doc]] = await conn.query(
+    `SELECT name, phone, email
+     FROM doctor_users
+     WHERE id = ? LIMIT 1`,
+    [inv.doctor_user_id]
+  );
+
+  if (doc) {
+    const [existingRows] = await conn.query(
+      `SELECT id FROM hospital_doctors
+       WHERE hospital_id = ?
+       AND (
+         (email IS NOT NULL AND email = ?)
+         OR (phone IS NOT NULL AND phone = ?)
+       )
+       LIMIT 1`,
+      [inv.hospital_id, doc.email || "", doc.phone || ""]
+    );
+
+    const existing = existingRows[0];
+
+    if (existing) {
+      await conn.query(
+        `UPDATE hospital_doctors
+         SET name = ?, phone = ?, email = ?, active = 1
+         WHERE id = ?`,
+        [doc.name || "", doc.phone || null, doc.email || null, existing.id]
+      );
+    } else {
+      await conn.query(
+        `INSERT INTO hospital_doctors
+         (hospital_id, name, phone, email, active, created_at)
+         VALUES (?, ?, ?, ?, 1, NOW())`,
+        [inv.hospital_id, doc.name || "", doc.phone || null, doc.email || null]
+      );
     }
+  }
+}
 
     await conn.commit();
     conn.release();

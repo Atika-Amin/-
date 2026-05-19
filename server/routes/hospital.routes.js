@@ -866,80 +866,186 @@ router.patch("/hospital/notifications/:id/read", async (req, res) => {
 
 router.patch("/doctor/invites/:id/accept", async (req, res) => {
   const conn = await pool.getConnection();
+
   try {
     const id = Number(req.params.id || 0);
-    await conn.beginTransaction();
-     const [[inv]] = await pool.query(
-       `SELECT i.hospital_id, i.doctor_user_id, d.name AS doctor_name
-          FROM doctor_hospital_invites i
-          LEFT JOIN doctor_users d ON d.id = i.doctor_user_id
-        WHERE i.id = ?`,
-       [id]
 
+    await conn.beginTransaction();
+
+    const [[invite]] = await conn.query(
+      `SELECT
+         i.*,
+         d.name AS doctor_name
+       FROM doctor_hospital_invites i
+       LEFT JOIN doctor_users d
+         ON d.id = i.doctor_user_id
+       WHERE i.id = ?`,
+      [id]
     );
-    if (!invite) { await conn.rollback(); conn.release(); return res.status(404).json({ ok: false, error: "Invite not found" }); }
-    if (invite.status !== "Pending") { await conn.rollback(); conn.release(); return res.status(400).json({ ok: false, error: "Invite not pending" }); }
+
+    if (!invite) {
+      await conn.rollback();
+      conn.release();
+
+      return res.status(404).json({
+        ok: false,
+        error: "Invite not found",
+      });
+    }
+
+    if (invite.status !== "Pending") {
+      await conn.rollback();
+      conn.release();
+
+      return res.status(400).json({
+        ok: false,
+        error: "Invite not pending",
+      });
+    }
 
     const [[doc]] = await conn.query(
-      `SELECT id, name, phone, email, specialization, registration_no, avatar_url
-       FROM doctor_users WHERE id = ?`,
+      `SELECT
+         id,
+         name,
+         phone,
+         email,
+         specialization,
+         registration_no,
+         avatar_url
+       FROM doctor_users
+       WHERE id = ?`,
       [invite.doctor_user_id]
     );
-    if (!doc) { await conn.rollback(); conn.release(); return res.status(404).json({ ok: false, error: "Doctor user not found" }); }
+
+    if (!doc) {
+      await conn.rollback();
+      conn.release();
+
+      return res.status(404).json({
+        ok: false,
+        error: "Doctor user not found",
+      });
+    }
 
     await conn.query(
       `UPDATE doctor_hospital_invites
-       SET status = 'Accepted', responded_at = NOW()
+       SET status = 'Accepted',
+           responded_at = NOW()
        WHERE id = ?`,
       [id]
     );
 
-    // Ensure active row in hospital_doctors (email/phone match or insert)
-    await upsertHospitalDoctor(conn, invite.hospital_id, doc);
+    // create/update hospital doctor row
+    await upsertHospitalDoctor(
+      conn,
+      invite.hospital_id,
+      doc
+    );
 
-    // Notify hospital (persist) — you already had this
-    await addNotificationForHospital(conn, invite.hospital_id, "ডাক্তার আমন্ত্রণ গৃহীত", `${doc.name || "একজন ডাক্তার"} আপনার আমন্ত্রণ গ্রহণ করেছেন।`);
+    // create active hospital-doctor link
+    await conn.query(
+      `INSERT INTO hospital_doctor_links
+       (
+         hospital_id,
+         doctor_user_id,
+         status,
+         created_at,
+         updated_at
+       )
+       VALUES
+       (
+         ?,
+         ?,
+         'accepted',
+         NOW(),
+         NOW()
+       )
+       ON DUPLICATE KEY UPDATE
+         status = 'accepted',
+         updated_at = NOW()`,
+      [
+        invite.hospital_id,
+        invite.doctor_user_id,
+      ]
+    );
 
-    // NEW: notify doctor (persist) that link succeeded
-    await addNotificationForDoctor(conn, invite.doctor_user_id, "হাসপাতালে সংযুক্ত", "আপনি সফলভাবে হাসপাতালে সংযুক্ত হয়েছেন");
+    // notify hospital
+    await addNotificationForHospital(
+      conn,
+      invite.hospital_id,
+      "ডাক্তার আমন্ত্রণ গৃহীত",
+      `${doc.name || "একজন ডাক্তার"} আপনার আমন্ত্রণ গ্রহণ করেছেন।`
+    );
 
-    await conn.commit(); conn.release();
+    // notify doctor
+    await addNotificationForDoctor(
+      conn,
+      invite.doctor_user_id,
+      "হাসপাতালে সংযুক্ত",
+      "আপনি সফলভাবে হাসপাতালে সংযুক্ত হয়েছেন"
+    );
 
-    // Realtime to hospital (same as before)
+    await conn.commit();
+    conn.release();
+
+    // realtime hospital
     try {
-      global._emitTo?.("hospital", invite.hospital_id, "invite:accepted", {
-        id,
-        hospital_id: invite.hospital_id,
-        doctor_user_id: invite.doctor_user_id,
-        status: "Accepted",
-        updated_at: new Date().toISOString(),
-      });
-    } catch (_) {}
+      global._emitTo?.(
+        "hospital",
+        invite.hospital_id,
+        "invite:accepted",
+        {
+          id,
+          hospital_id: invite.hospital_id,
+          doctor_user_id: invite.doctor_user_id,
+          status: "Accepted",
+          updated_at: new Date().toISOString(),
+        }
+      );
+    } catch {}
 
-    // NEW: realtime to doctor to refresh their UI/bell
+    // realtime doctor
     try {
-      global._emitTo?.("doctor", Number(invite.doctor_user_id), "invite:accepted", {
-        id,
-        hospital_id: invite.hospital_id,
-        doctor_user_id: invite.doctor_user_id,
-        status: "Accepted",
-        updated_at: new Date().toISOString(),
-      });
-      global._emitTo?.("doctor", Number(invite.doctor_user_id), "notification:new", {
-        title: "হাসপাতালে সংযুক্ত",
-        body: "আপনি সফলভাবে হাসপাতালে সংযুক্ত হয়েছেন",
-        created_at: new Date().toISOString(),
-      });
-    } catch (_) {}
+      global._emitTo?.(
+        "doctor",
+        invite.doctor_user_id,
+        "invite:accepted",
+        {
+          id,
+          hospital_id: invite.hospital_id,
+          doctor_user_id: invite.doctor_user_id,
+          status: "Accepted",
+          updated_at: new Date().toISOString(),
+        }
+      );
 
-    return res.json({ ok: true });
+      global._emitTo?.(
+        "doctor",
+        invite.doctor_user_id,
+        "notification:new",
+        {
+          title: "হাসপাতালে সংযুক্ত",
+          body: "আপনি সফলভাবে হাসপাতালে সংযুক্ত হয়েছেন",
+          created_at: new Date().toISOString(),
+        }
+      );
+    } catch {}
+
+    return res.json({
+      ok: true,
+    });
   } catch (e) {
-    await conn.rollback(); conn.release();
+    await conn.rollback();
+    conn.release();
+
     console.error(e);
-    return res.status(500).json({ ok: false, error: "Failed to accept invite" });
+
+    return res.status(500).json({
+      ok: false,
+      error: "Failed to accept invite",
+    });
   }
 });
-
 
 // PATCH /api/doctor/invites/:id/decline
 router.patch("/doctor/invites/:id/decline", async (req, res) => {
@@ -1061,5 +1167,162 @@ router.delete("/hospital/links/:hospital_id/:doctor_user_id", async (req, res) =
   }
 });
 
+/* ==========================
+   HOSPITAL APPOINTMENTS
+========================== */
+
+// GET pending appointments
+router.get("/hospital/appointments/pending", async (req, res) => {
+  try {
+    const hospital_id = Number(req.query.hospital_id || 0);
+
+    if (!hospital_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "hospital_id required",
+      });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+         da.*,
+
+         du.name AS doctor_name,
+         du.specialization,
+         du.avatar_url,
+
+         pu.name AS patient_real_name
+
+       FROM doctor_appointments da
+
+       JOIN doctor_users du
+         ON du.id = da.doctor_id
+
+       LEFT JOIN patient_users pu
+         ON pu.id = da.patient_user_id
+
+       JOIN hospital_doctor_links hdl
+         ON hdl.doctor_user_id = da.doctor_id
+
+       WHERE hdl.hospital_id = ?
+         AND hdl.status = 'accepted'
+         AND da.status = 'Pending'
+
+       ORDER BY da.created_at DESC`,
+      [hospital_id]
+    );
+
+    res.json({
+      ok: true,
+      appointments: rows,
+    });
+  } catch (e) {
+    console.error(e);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to load appointments",
+    });
+  }
+});
+
+
+// ACCEPT / DECLINE APPOINTMENT
+router.patch("/hospital/appointments/:id/status", async (req, res) => {
+  try {
+    const appointmentId = Number(req.params.id);
+    const { status } = req.body;
+
+    if (!["Accepted", "Declined"].includes(status)) {
+      return res.status(400).json({
+        ok: false,
+        error: "Invalid status",
+      });
+    }
+
+    const [[appointment]] = await pool.query(
+      `SELECT
+         da.*,
+         du.name AS doctor_name
+       FROM doctor_appointments da
+       JOIN doctor_users du
+         ON du.id = da.doctor_id
+       WHERE da.id = ?
+       LIMIT 1`,
+      [appointmentId]
+    );
+
+    if (!appointment) {
+      return res.status(404).json({
+        ok: false,
+        error: "Appointment not found",
+      });
+    }
+
+    await pool.query(
+      `UPDATE doctor_appointments
+       SET status = ?
+       WHERE id = ?`,
+      [status, appointmentId]
+    );
+
+    // patient notification
+    await pool.query(
+      `INSERT INTO notifications
+       (
+         user_type,
+         user_id,
+         title,
+         body,
+         is_read,
+         created_at
+       )
+       VALUES
+       (
+         'patient',
+         ?,
+         ?,
+         ?,
+         0,
+         NOW()
+       )`,
+      [
+        appointment.patient_user_id,
+
+        status === "Accepted"
+          ? "অ্যাপয়েন্টমেন্ট গ্রহণ করা হয়েছে"
+          : "অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে",
+
+        `ডা. ${appointment.doctor_name}-এর অ্যাপয়েন্টমেন্ট ${status === "Accepted" ? "গ্রহণ" : "বাতিল"} করা হয়েছে।`,
+      ]
+    );
+
+    // realtime
+    try {
+      global._emitTo?.(
+        "patient",
+        Number(appointment.patient_user_id),
+        "appointment:update",
+        {
+          appointment_id: appointmentId,
+          status,
+          updated_at: new Date().toISOString(),
+        }
+      );
+    } catch {}
+
+    res.json({
+      ok: true,
+      message: `Appointment ${status}`,
+    });
+  } catch (e) {
+    console.error(e);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to update appointment",
+    });
+  }
+});
 
 export default router;
