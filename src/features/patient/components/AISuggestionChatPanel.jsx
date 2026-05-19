@@ -22,7 +22,7 @@ function parseTriagePayload(text) {
     ) {
       return p;
     }
-  } catch { }
+  } catch {}
   return null;
 }
 
@@ -162,8 +162,9 @@ function Bubble({ role, text }) {
   return (
     <div className={`flex my-2 ${user ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[720px] leading-[1.45] rounded-2xl border shadow px-3 py-3 text-slate-900 ${user ? "bg-[#E6FBF1]" : "bg-white"
-          } border-[rgba(0,0,0,0.06)]`}
+        className={`max-w-[720px] leading-[1.45] rounded-2xl border shadow px-3 py-3 text-slate-900 ${
+          user ? "bg-[#E6FBF1]" : "bg-white"
+        } border-[rgba(0,0,0,0.06)]`}
         dangerouslySetInnerHTML={{ __html: mdLite(String(text || "")) }}
       />
     </div>
@@ -172,16 +173,7 @@ function Bubble({ role, text }) {
 
 /* -------------------- Triage cards -------------------- */
 function TriageCards({ payload, onBookDoctor }) {
-  const {
-    primary,
-    understood_symptoms = [],
-    possible_conditions = [],
-    follow_up_questions = [],
-    red_flags = [],
-    home_care = [],
-    nextSteps = [],
-    specialists = [],
-  } = payload;
+  const { primary, nextSteps = [], specialists = [] } = payload;
   const Card = ({ children }) => (
     <div className="bg-white border border-[rgba(0,0,0,0.06)] rounded-2xl p-4">
       {children}
@@ -202,81 +194,6 @@ function TriageCards({ payload, onBookDoctor }) {
               • {ln}
             </div>
           ))}
-        </Card>
-      )}
-      {understood_symptoms.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-1">
-            আমি যেসব উপসর্গ বুঝেছি
-          </div>
-          <ul className="list-disc pl-5 m-0">
-            {understood_symptoms.map((s, i) => (
-              <li key={i} className="text-[#2C4D5F] my-[2px]">
-                {s}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {possible_conditions.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-1">
-            সম্ভাব্য কারণ হতে পারে
-          </div>
-          <ul className="list-disc pl-5 m-0">
-            {possible_conditions.map((c, i) => (
-              <li key={i} className="text-[#2C4D5F] my-[2px]">
-                <strong>{c.name}</strong>
-                {c.why_possible ? ` — ${c.why_possible}` : ""}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {follow_up_questions.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-1">
-            আপনার কি এই লক্ষণগুলোও আছে?
-          </div>
-          <ul className="list-disc pl-5 m-0">
-            {follow_up_questions.map((q, i) => (
-              <li key={i} className="text-[#2C4D5F] my-[2px]">
-                {q}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {home_care.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-1">
-            ঘরে প্রাথমিকভাবে যা করতে পারেন
-          </div>
-          <ul className="list-disc pl-5 m-0">
-            {home_care.map((s, i) => (
-              <li key={i} className="text-[#2C4D5F] my-[2px]">
-                {s}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {red_flags.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-red-700 mb-1">
-            সতর্ক লক্ষণ
-          </div>
-          <ul className="list-disc pl-5 m-0">
-            {red_flags.map((s, i) => (
-              <li key={i} className="text-red-700 my-[2px]">
-                {s}
-              </li>
-            ))}
-          </ul>
         </Card>
       )}
       {nextSteps.length > 0 && (
@@ -344,7 +261,7 @@ const loadHistory = () => {
 const saveHistory = (m) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(m.slice(-200)));
-  } catch { }
+  } catch {}
 };
 const loadConversations = () => {
   try {
@@ -356,7 +273,7 @@ const loadConversations = () => {
 const saveConversations = (list) => {
   try {
     localStorage.setItem(CONVOS_KEY, JSON.stringify(list.slice(-20)));
-  } catch { }
+  } catch {}
 };
 const hash = (msgs) => {
   try {
@@ -662,12 +579,12 @@ export default function AISuggestionChatPanel() {
           priceMin != null && priceMax != null
             ? `৳${priceMin}–৳${priceMax}`
             : priceMin != null
-              ? `~৳${priceMin}+`
-              : priceMax != null
-                ? `≤৳${priceMax}`
-                : it.price
-                  ? String(it.price)
-                  : "মূল্য অজানা";
+            ? `~৳${priceMin}+`
+            : priceMax != null
+            ? `≤৳${priceMax}`
+            : it.price
+            ? String(it.price)
+            : "মূল্য অজানা";
         const head = [
           brand ? `**${brand}**` : "",
           strength || "",
@@ -696,10 +613,10 @@ export default function AISuggestionChatPanel() {
                 sMin != null && sMax != null
                   ? ` (৳${sMin}–৳${sMax})`
                   : sMin != null
-                    ? ` (~৳${sMin}+)`
-                    : sMax != null
-                      ? ` (≤৳${sMax})`
-                      : "";
+                  ? ` (~৳${sMin}+)`
+                  : sMax != null
+                  ? ` (≤৳${sMax})`
+                  : "";
               return `${sb}${sp}`;
             })
             .join(", ");
@@ -963,7 +880,7 @@ export default function AISuggestionChatPanel() {
                         const f = e.target.files?.[0];
                         e.target.value = "";
                         if (!f) return;
-                        navigate("/patient/prescription-chat", { state: { file: f } });
+                        navigate("/PrescriptionChat", { state: { file: f } });
                       }}
                     />
 
@@ -1273,10 +1190,10 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
             const toggle = () =>
               active
                 ? setDraft(
-                  split(draft)
-                    .filter((x) => x !== label)
-                    .join(", ")
-                )
+                    split(draft)
+                      .filter((x) => x !== label)
+                      .join(", ")
+                  )
                 : setDraft([...new Set([...split(draft), label])].join(", "));
             return (
               <button
@@ -1284,10 +1201,11 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
                 type="button"
                 onClick={toggle}
                 aria-pressed={active}
-                className={`px-2.5 py-1.5 rounded-full border text-[13px] ${active
+                className={`px-2.5 py-1.5 rounded-full border text-[13px] ${
+                  active
                     ? "bg-[#1E7AF2] text-white border-[#1E7AF2]"
                     : "bg-white text-gray-900 border-[rgba(0,0,0,0.06)] hover:bg-gray-50"
-                  }`}
+                }`}
               >
                 {label}
               </button>
@@ -1300,10 +1218,11 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
                 setNone(true);
                 setDraft("");
               }}
-              className={`px-2.5 py-1.5 rounded-full border text-[13px] ${none
+              className={`px-2.5 py-1.5 rounded-full border text-[13px] ${
+                none
                   ? "bg-[#0B3D56] text-white border-[#0B3D56]"
                   : "bg-white text-gray-900 border-[rgba(0,0,0,0.06)] hover:bg-gray-50"
-                }`}
+              }`}
             >
               কিছু নেই
             </button>
@@ -1317,8 +1236,9 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
             )
           }
           disabled={!canSubmit}
-          className={`px-4 py-2 rounded-xl text-white font-semibold ${canSubmit ? "bg-[#0B3D56]" : "bg-gray-400"
-            }`}
+          className={`px-4 py-2 rounded-xl text-white font-semibold ${
+            canSubmit ? "bg-[#0B3D56]" : "bg-gray-400"
+          }`}
         >
           সাবমিট (Send)
         </button>
