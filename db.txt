@@ -408,7 +408,7 @@ CREATE TABLE doctor_reviews (
 -- =========================
 
 CREATE TABLE IF NOT EXISTS pharmacist_users (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
 
   name VARCHAR(100) NOT NULL,
   phone VARCHAR(30) NOT NULL UNIQUE,
@@ -426,16 +426,16 @@ CREATE TABLE IF NOT EXISTS pharmacist_users (
   avatar_url TEXT NULL,
 
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =========================
 -- MEDICINES TABLE
 -- =========================
 
 CREATE TABLE IF NOT EXISTS medicines (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
 
-  pharmacy_id INT NOT NULL,
+  pharmacy_id BIGINT UNSIGNED NOT NULL,
 
   name VARCHAR(255) NOT NULL,
 
@@ -453,7 +453,27 @@ CREATE TABLE IF NOT EXISTS medicines (
     FOREIGN KEY (pharmacy_id)
     REFERENCES pharmacist_users(id)
     ON DELETE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+ALTER TABLE doctor_prescriptions
+ADD COLUMN appointment_id BIGINT UNSIGNED NULL AFTER id;
+
+ALTER TABLE doctor_prescriptions
+ADD COLUMN medicines TEXT NULL AFTER diagnosis;
+
+ALTER TABLE doctor_prescriptions
+ADD COLUMN advice TEXT NULL AFTER medicines;
+
+ALTER TABLE doctor_prescriptions
+ADD COLUMN tests TEXT NULL AFTER advice;
+
+ALTER TABLE doctor_prescriptions
+ADD COLUMN follow_up_date DATE NULL AFTER tests;
+
+ALTER TABLE doctor_prescriptions
+ADD COLUMN is_public TINYINT(1) NOT NULL DEFAULT 0;
+
 
 -- =========================
 -- UPDATED DOCTOR PROFILE FIELD
@@ -494,3 +514,15 @@ AFTER status;
 
 ALTER TABLE doctor_appointments
 ADD COLUMN reports_json JSON NULL;
+
+
+  -- =========================
+-- UPDATE hospital TABLE
+-- linked with google map from the registration 
+-- =========================
+
+ALTER TABLE hospital_users
+ADD COLUMN google_place_id VARCHAR(255) NULL,
+ADD COLUMN formatted_address VARCHAR(255) NULL,
+ADD COLUMN latitude DECIMAL(10,8) NULL,
+ADD COLUMN longitude DECIMAL(11,8) NULL;
