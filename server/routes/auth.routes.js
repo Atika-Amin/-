@@ -113,15 +113,20 @@ router.post("/hospital/register", async (req, res) => {
   // ✅ sanitize: ignore any unexpected numeric fields that could coerce to NaN
   const b = req.body || {};
   const body = {
-    name: b.name,
-    phone: b.phone,
-    email: b.email,
-    address: b.address,
-    hospital_type: b.hospital_type,
-    registration_no: b.registration_no, // optional
-    password: b.password,
-    confirm_password: b.confirm_password,
-  };
+  name: b.name,
+  phone: b.phone,
+  email: b.email,
+  address: b.address,
+  hospital_type: b.hospital_type,
+  registration_no: b.registration_no,
+  password: b.password,
+  confirm_password: b.confirm_password,
+};
+
+const google_place_id = b.google_place_id || null;
+const formatted_address = b.formatted_address || null;
+const latitude = b.latitude || null;
+const longitude = b.longitude || null;
 
   const parsed = hospitalReg.safeParse(body);
   if (!parsed.success) {
@@ -145,11 +150,35 @@ router.post("/hospital/register", async (req, res) => {
 
     const hash = await bcrypt.hash(password, 10);
     await pool.query(
-      `INSERT INTO hospital_users
-        (name, phone, email, registration_no, address, hospital_type, password_hash)
-       VALUES (?,?,?,?,?,?,?)`,
-      [name, phone, email, registration_no ?? null, address, hospital_type, hash]
-    );
+  `INSERT INTO hospital_users
+    (
+      name,
+      phone,
+      email,
+      registration_no,
+      address,
+      hospital_type,
+      google_place_id,
+      formatted_address,
+      latitude,
+      longitude,
+      password_hash
+    )
+   VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  [
+    name,
+    phone,
+    email,
+    registration_no ?? null,
+    address,
+    hospital_type,
+    google_place_id,
+    formatted_address,
+    latitude,
+    longitude,
+    hash,
+  ]
+);
 
     res.status(201).json({ message: "Hospital registered" });
   } catch (e) {

@@ -858,4 +858,117 @@ router.get("/doctor/appointments/pending", async (req, res) => {
   }
 });
 
+/* ---------------------- AI Doctor Recommendation ---------------------- */
+
+router.get("/doctors/recommend", async (req, res) => {
+  try {
+    const dept = String(req.query.dept || "").trim();
+
+    const patientLat = Number(req.query.lat);
+    const patientLng = Number(req.query.lng);
+
+    const limit = Number(req.query.limit || 2);
+
+    if (!dept) {
+      return res.status(400).json({
+        ok: false,
+        error: "Department required",
+      });
+    }
+
+    const hasLocation =
+      Number.isFinite(patientLat) &&
+      Number.isFinite(patientLng);
+
+    let query = `
+      SELECT
+        d.id,
+        d.name,
+        d.specialization,
+        d.avatar_url,
+        d.rating,
+        d.rating_count,
+
+        h.id AS hospital_id,
+        h.name AS working_hospital_name,
+        h.address AS hospital_address,
+        h.latitude,
+        h.longitude
+    `;
+
+    if (hasLocation) {
+      query += `
+        ,
+        (
+          6371 * ACOS(
+            COS(RADIANS(?))
+            * COS(RADIANS(h.latitude))
+            * COS(RADIANS(h.longitude) - RADIANS(?))
+            + SIN(RADIANS(?))
+            * SIN(RADIANS(h.latitude))
+          )
+        ) AS distance_km
+      `;
+    }
+
+    query += `
+      FROM doctor_users d
+
+      JOIN hospital_doctor_links hdl
+        ON hdl.doctor_user_id = d.id
+       AND hdl.status = 'accepted'
+
+      JOIN hospital_users h
+        ON h.id = hdl.hospital_id
+
+      WHERE d.active = 1
+        AND d.specialization LIKE ?
+        AND h.latitude IS NOT NULL
+        AND h.longitude IS NOT NULL
+    `;
+
+    const params = [];
+
+    if (hasLocation) {
+      params.push(patientLat);
+      params.push(patientLng);
+      params.push(patientLat);
+    }
+
+    params.push(`%${dept}%`);
+
+    if (hasLocation) {
+      query += `
+        HAVING distance_km <= 3
+      `;
+    }
+
+    query += `
+      ORDER BY
+        d.rating DESC,
+        d.rating_count DESC
+    `;
+
+    query += `
+      LIMIT ?
+    `;
+
+    params.push(limit);
+
+    const [rows] = await pool.query(query, params);
+
+    res.json({
+      ok: true,
+      items: rows,
+    });
+  } catch (e) {
+    console.error(e);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to recommend doctors",
+    });
+  }
+});
+
 export default router;
