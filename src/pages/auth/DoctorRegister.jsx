@@ -98,7 +98,7 @@ export default function DoctorRegister() {
 
       if (!res.ok) throw new Error(pickErrorMessage(data));
 
-      navigate("/DoctorDashboard", { replace: true });
+      navigate("/login", { replace: true });
     } catch (e) {
       setErr(e.message || "কিছু ভুল হয়েছে");
     } finally {

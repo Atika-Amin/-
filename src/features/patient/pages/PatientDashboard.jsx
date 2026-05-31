@@ -360,7 +360,7 @@ export default function PatientDashboard() {
 
   return (
     <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4]">
-      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
+      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white border-b border-white/20 shadow-md">
         <div className="mx-auto max-w-8xl px-24 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
             <img
@@ -565,9 +565,18 @@ export default function PatientDashboard() {
                 ০৩ কিমির মধ্যে কাছাকাছি হাসপাতাল
               </h3>
 
-              <span className="text-sm px-4 py-1.5 rounded-full bg-white text-[#0E5F85] ring-1 ring-[#0E5F85]/20">
-                {nearbyHospitals.length} টি পাওয়া গেছে
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-sm px-4 py-1.5 rounded-full bg-white text-[#0E5F85] ring-1 ring-[#0E5F85]/20">
+                  {nearbyHospitals.length} টি পাওয়া গেছে
+                </span>
+
+                <button
+                  onClick={() => navigate("/patient/full-map")}
+                  className="px-4 py-1.5 rounded-full bg-[#0E5F85] text-white hover:bg-[#0B3D56] transition shadow"
+                >
+                  পূর্ণ ম্যাপ দেখুন
+                </button>
+              </div>
             </div>
 
             {!isLoaded ? (

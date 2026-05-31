@@ -10,130 +10,93 @@ const API_BASE =
 console.log("[UI] API_BASE =", API_BASE);
 
 /* -------------------- Helpers -------------------- */
-function parseTriagePayload(text) {
+function parseTriagePayload(value) {
   try {
-    const jsonMatch = text.match(/```json([\s\S]*?)```/i);
-    const body = jsonMatch ? jsonMatch[1] : text;
-    const p = JSON.parse(body);
+    if (!value) return null;
+
+    // Already parsed object
+    if (typeof value === "object") {
+      if (
+        value.primary ||
+        value.follow_up_questions ||
+        value.possible_conditions ||
+        value.nextSteps ||
+        value.specialists
+      ) {
+        return value;
+      }
+
+      // Backend may return { reply: {...} } or { reply: "json..." }
+      if (value.reply) return parseTriagePayload(value.reply);
+
+      return null;
+    }
+
+    let text = String(value || "").trim();
+    if (!text) return null;
+
+    // Remove markdown fences if Gemini sends ```json ... ```
+    const jsonMatch =
+      text.match(/```json([\s\S]*?)```/i) || text.match(/```([\s\S]*?)```/i);
+    if (jsonMatch) text = jsonMatch[1].trim();
+
+    // Keep only the JSON object if extra text exists
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start !== -1 && end !== -1 && end > start) {
+      text = text.slice(start, end + 1);
+    }
+
+    const p = JSON.parse(text);
+
     if (
       p &&
       typeof p === "object" &&
-      (p.primary || p.nextSteps || p.specialists)
+      (p.primary ||
+        p.follow_up_questions ||
+        p.possible_conditions ||
+        p.nextSteps ||
+        p.specialists)
     ) {
       return p;
     }
-  } catch {}
+  } catch (e) {
+    console.log("TRIAGE PARSE ERROR:", e);
+  }
+
   return null;
 }
 
-// --- Simple keyword helpers (Bangla + English) ---
-const KW = {
-  fever: [/জ্বর/i, /\bfever\b/i, /উচ্চ\s*জ্বর/i],
-  cough: [/কাশি/i, /\bcough\b/i, /শুকনো\s*কাশি/i],
-  soreThroat: [/গলা\s*ব্যথা/i, /\bsore\s*throat\b/i],
-  chest: [/বুক/i, /\bchest\b/i],
-  breath: [
-    /শ্বাস/i,
-    /শ্বাসকষ্ট/i,
-    /\bbreath/i,
-    /\bshort(ness)?\s*of\s*breath\b/i,
-  ],
-  dizziness: [
-    /মাথা\s*ঘোরা/i,
-    /\bdizzi(er|ness)?\b/i,
-    /জ্ঞান\s*হারানো/i,
-    /\bfaint(ing)?\b/i,
-  ],
-  vomit: [/বমি/i, /বমিভাব/i, /\bnausea\b/i, /\bvomit(ing)?\b/i],
-  diarrhea: [/ডায়রিয়া/i, /পাতলা\s*পায়খানা/i, /\bdiarrh(oe)?a\b/i],
-  stomach: [/পেট\s*ব্যথা/i, /\bstomach\b/i, /\babdominal\b/i],
-  rash: [/র‍্যাশ/i, /চুলকানি/i, /\brash\b/i, /\bitch(ing)?\b/i],
-  headPain: [/মাথা\s*ব্যথা/i, /\bheadache\b/i, /মাইগ্রেন/i, /\bmigraine\b/i],
-  urinary: [/প্রস্রাব/i, /\burine|urinary|dysuria|burning\b/i],
-  period: [/পিরিয়ড/i, /মাসিক/i, /\bperiod\b/i],
-};
-const match = (text, regs) => regs?.some((r) => r.test(text));
-function deriveSuggestions(messages) {
-  const lastUsers = messages
-    .filter((m) => m.role === "user")
-    .slice(-6)
-    .map((m) => m.text)
-    .join(" \n ")
-    .toLowerCase();
-  const has = (key) => match(lastUsers, KW[key]);
+function normalizeChatResponse(data) {
+  // Handles all backend shapes:
+  // 1) full triage object
+  // 2) { reply: full triage object }
+  // 3) { reply: "json string" }
+  // 4) raw plain message
+  const payload = parseTriagePayload(data);
 
-  if (has("chest") || has("breath")) {
-    return [
-      { id: "s1", text: "বুকে ব্যথা ও শ্বাসকষ্ট" },
-      { id: "s2", text: "বুকের মাঝখানে চাপা ব্যথা, বাম হাতে ছড়ায়" },
-      { id: "s3", text: "হাঁটলে শ্বাসকষ্ট ও ঘাম" },
-      { id: "s4", text: "শ্বাস নিতে কষ্ট, শোঁ শোঁ শব্দ" },
-      { id: "s5", text: "হঠাৎ বুক ধড়ফড়, মাথা ঝিমঝিম" },
-    ];
+  if (payload) {
+    return {
+      role: "assistant",
+      text: JSON.stringify(payload),
+      data: payload,
+    };
   }
-  if (has("fever")) {
-    return [
-      { id: "f1", text: "জ্বর ৩ দিন, গলা ব্যথা" },
-      { id: "f2", text: "জ্বর + কাশি + শরীর ব্যথা" },
-      { id: "f3", text: "উচ্চ জ্বর, মাথা ব্যথা ও আলোতে চোখে ব্যথা" },
-      { id: "f4", text: "জ্বরের সাথে র‍্যাশ ও জয়েন্ট ব্যথা" },
-      { id: "f5", text: "জ্বর + পেট ব্যথা + ডায়রিয়া" },
-    ];
-  }
-  if (has("cough") || has("soreThroat")) {
-    return [
-      { id: "c1", text: "শুকনো কাশি ও গলা ব্যথা" },
-      { id: "c2", text: "কাশি, নাক বন্ধ ও জ্বর" },
-      { id: "c3", text: "দীর্ঘদিনের কাশি, শ্বাসকষ্ট" },
-      { id: "c4", text: "কাশি, বুকে শোঁ শোঁ শব্দ" },
-      { id: "c5", text: "হলদে কফ ও জ্বর" },
-    ];
-  }
-  if (has("diarrhea") || has("vomit") || has("stomach")) {
-    return [
-      { id: "g1", text: "পেট ব্যথা ও ডায়রিয়া" },
-      { id: "g2", text: "বমিভাব, বমি ও পেট মোচড়" },
-      { id: "g3", text: "খাবার খেলে পেট ফেঁপে যায় ও জ্বালা" },
-      { id: "g4", text: "পাতলা পায়খানা, দুর্বল লাগা" },
-      { id: "g5", text: "ডান পাশের তীক্ষ্ণ পেট ব্যথা (অ্যাপেন্ডিক্স সন্দেহ)" },
-    ];
-  }
-  if (has("dizziness") || has("headPain")) {
-    return [
-      { id: "n1", text: "মাথা ঘোরা ও বমিভাব" },
-      { id: "n2", text: "তীব্র মাথা ব্যথা, আলোতে বেশি লাগে" },
-      { id: "n3", text: "হঠাৎ দুর্বলতা, জিহ্বা জড়ানো (স্ট্রোক রুল-আউট)" },
-      { id: "n4", text: "দাঁড়ালে মাথা ঘোরে, চোখে ঝাপসা" },
-      { id: "n5", text: "ঘাড় শক্ত, মাথা ব্যথা ও জ্বর" },
-    ];
-  }
-  if (has("rash")) {
-    return [
-      { id: "r1", text: "চুলকানি, র‍্যাশ ও জ্বর" },
-      { id: "r2", text: "চামড়ায় র‍্যাশ ফুসকুড়ি, খুসখুসে কাশি" },
-      { id: "r3", text: "হাতে-পায়ে চাকা চাকা দাগ, চুলকানি" },
-      { id: "r4", text: "নতুন ওষুধ খাওয়ার পর র‍্যাশ" },
-      { id: "r5", text: "রোদে বের হলে র‍্যাশ বাড়ে" },
-    ];
-  }
-  if (has("urinary") || has("period")) {
-    return [
-      { id: "u1", text: "প্রস্রাবে জ্বালা ও ঘন ঘন প্রস্রাব" },
-      { id: "u2", text: "পেটে নিচে ব্যথা, প্রস্রাবে গন্ধ" },
-      { id: "u3", text: "অনিয়মিত পিরিয়ড ও পেট ব্যথা" },
-      { id: "u4", text: "পিরিয়ডে অতিরিক্ত রক্তপাত ও মাথা ঘোরা" },
-      { id: "u5", text: "পিরিয়ড মিস, বমিভাব (প্রেগন্যান্সি চেক?)" },
-    ];
-  }
-  return [
-    { id: "d1", text: "বুকে ব্যথা ও শ্বাসকষ্ট" },
-    { id: "d2", text: "জ্বর ৩ দিন, গলা ব্যথা" },
-    { id: "d3", text: "মাথা ঘোরা ও বমিভাব" },
-    { id: "d4", text: "পেট ব্যথা ও ডায়রিয়া" },
-    { id: "d5", text: "চুলকানি, র‍্যাশ ও জ্বর" },
-  ];
+
+  const replyText =
+    typeof data?.reply === "string"
+      ? data.reply
+      : typeof data === "string"
+        ? data
+        : "দুঃখিত, উত্তরটি দেখাতে সমস্যা হয়েছে।";
+
+  return {
+    role: "assistant",
+    text: replyText,
+  };
 }
 
+const match = (text, regs) => regs?.some((r) => r.test(text));
 /* -------------------- Markdown-lite + Bubble -------------------- */
 function mdLite(s = "") {
   let html = String(s || "")
@@ -162,7 +125,7 @@ function Bubble({ role, text }) {
   return (
     <div className={`flex my-2 ${user ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[720px] leading-[1.45] rounded-2xl border shadow px-3 py-3 text-slate-900 ${
+        className={`max-w-[720px] text-[21px] leading-[2] rounded-2xl border shadow px-5 py-4 text-slate-900 ${
           user ? "bg-[#E6FBF1]" : "bg-white"
         } border-[rgba(0,0,0,0.06)]`}
         dangerouslySetInnerHTML={{ __html: mdLite(String(text || "")) }}
@@ -173,161 +136,318 @@ function Bubble({ role, text }) {
 
 /* -------------------- Triage cards -------------------- */
 function TriageCards({ payload, onBookDoctor }) {
-  const { primary, nextSteps = [], specialists = [] } = payload;
-  const Card = ({ children }) => (
-    <div className="bg-white border border-[rgba(0,0,0,0.06)] rounded-2xl p-4">
+  const {
+    primary,
+    understood_symptoms = [],
+    negative_findings = [],
+    possible_conditions = [],
+    follow_up_questions = [],
+    red_flags = [],
+    home_care = [],
+    nextSteps = [],
+    specialists = [],
+  } = payload;
+
+  const isEmptyCard =
+    !primary?.title?.trim() &&
+    understood_symptoms.length === 0 &&
+    possible_conditions.length === 0 &&
+    follow_up_questions.length === 0 &&
+    red_flags.length === 0 &&
+    home_care.length === 0 &&
+    nextSteps.length === 0 &&
+    specialists.length === 0;
+
+  if (isEmptyCard) return null;
+
+  const Section = ({ title, children, danger = false }) => (
+    <div className="border-b border-[rgba(0,0,0,0.06)] last:border-b-0 pb-3 last:pb-0">
+      <div
+        className={`text-[30px] font-extrabold mb-3 ${
+          danger ? "text-red-700" : "text-[#0E5F85]"
+        }`}
+      >
+        {title}
+      </div>
       {children}
     </div>
   );
+
   return (
-    <div className="grid gap-3">
-      {primary && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-1">
-            প্রাথমিক বিশ্লেষণ
-          </div>
-          {primary.title && (
-            <div className="text-[#2C4D5F] mb-1">{primary.title}</div>
-          )}
-          {(primary.lines || []).map((ln, i) => (
-            <div key={i} className="text-[#2C4D5F]">
-              • {ln}
-            </div>
-          ))}
-        </Card>
-      )}
-      {nextSteps.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-1">
-            পরবর্তী করণীয়
-          </div>
-          <ul className="list-disc pl-5 m-0">
-            {nextSteps.map((s, i) => (
-              <li key={i} className="text-[#2C4D5F] my-[2px]">
-                {s}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {specialists.length > 0 && (
-        <Card>
-          <div className="font-extrabold text-[#0E5F85] mb-2">
-            নিকটস্থ বিশেষজ্ঞ
-          </div>
-          <div className="grid gap-2">
-            {specialists.map((s, i) => (
-              <div
-                key={i}
-                className="flex items-center justify-between border border-[rgba(0,0,0,0.06)] rounded-xl p-3 bg-[#F8FAFB]"
-              >
-                <div>
-                  <div className="font-semibold text-slate-900">
-                    {s.name} • {s.dept}
-                  </div>
-                  <div className="text-slate-600 text-sm">
-                    {s.place} • {s.dist} • ⭐ {s.rating}
-                  </div>
-                </div>
-                {onBookDoctor && (
-                  <button
-                    onClick={() => onBookDoctor(s)}
-                    className="bg-[#1E7AF2] text-white rounded-full px-3 py-2 font-semibold"
-                  >
-                    অ্যাপয়েন্টমেন্ট
-                  </button>
-                )}
+    <div className="my-2 flex justify-start">
+      <div className="w-full max-w-[760px] bg-white border border-[rgba(0,0,0,0.06)] rounded-2xl p-4 shadow space-y-3">
+        {primary?.title?.trim() && (
+          <Section title="প্রাথমিক বিশ্লেষণ">
+            {primary.title && (
+              <div className="text-[20px] leading-9 text-[#2C4D5F] font-semibold mb-1">
+                {primary.title}
+              </div>
+            )}
+
+            {(primary.lines || []).map((ln, i) => (
+              <div key={i} className="text-[#2C4D5F]">
+                • {ln}
               </div>
             ))}
-          </div>
-        </Card>
-      )}
+          </Section>
+        )}
+
+        {/* {understood_symptoms.length > 0 && (
+          <Section title="উপসর্গ ">
+            <ul className="list-disc pl-5 m-0">
+              <div className="text-[#2C4D5F]">
+                {understood_symptoms.join(", ")}
+              </div>
+            </ul>
+          </Section>
+        )} */}
+
+        {/* {negative_findings.length > 0 && (
+          <Section title="যেসব লক্ষণ নেই">
+            <ul className="list-disc pl-5 m-0">
+              {negative_findings.map((s, i) => (
+                <li key={i} className="text-[20px] leading-9 text-[#2C4D5F] my-[2px]">
+                  {s}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )} */}
+
+        {possible_conditions.length > 0 && (
+          <Section title="সম্ভাব্য কারণ হতে পারে">
+            <ul className="list-disc pl-5 m-0">
+              {possible_conditions.map((c, i) => (
+                <li
+                  key={i}
+                  className="text-[18px] leading-9 text-[#2C4D5F] my-[2px]"
+                >
+                  <strong>{c.name}</strong>
+                  {c.probability ? ` — ${c.probability}%` : ""}
+                  {c.why_possible ? ` — ${c.why_possible}` : ""}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {follow_up_questions.length > 0 && (
+          <Section title="আপনার কি এই লক্ষণগুলোও আছে?">
+            <ul className="list-disc pl-5 m-0">
+              {follow_up_questions.map((q, i) => (
+                <li
+                  key={i}
+                  className="text-[18px] leading-9 text-[#2C4D5F] my-[2px]"
+                >
+                  {q}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {home_care.length > 0 && (
+          <Section title="ঘরে প্রাথমিকভাবে যা করতে পারেন">
+            <ul className="list-disc pl-5 m-0">
+              {home_care.map((s, i) => (
+                <li
+                  key={i}
+                  className="text-[18px] leading-9 text-[#2C4D5F] my-[2px]"
+                >
+                  {s}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {red_flags.length > 0 && (
+          <Section title="সতর্ক লক্ষণ" danger>
+            <ul className="list-disc pl-5 m-0">
+              {red_flags.map((s, i) => (
+                <li
+                  key={i}
+                  className="text-[18px] leading-9 text-red-700 my-[2px]"
+                >
+                  {s}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {nextSteps.length > 0 && (
+          <Section title="পরবর্তী করণীয়">
+            <ul className="list-disc pl-5 m-0">
+              {nextSteps.map((s, i) => (
+                <li
+                  key={i}
+                  className="text-[18px] leading-9 text-[#2C4D5F] my-[2px]"
+                >
+                  {s}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {specialists.length > 0 && (
+          <Section title="নিকটস্থ বিশেষজ্ঞ">
+            {specialists.map((doc, i) => (
+              <div
+                key={i}
+                className="mb-5 last:mb-0 flex items-center justify-between gap-6 border-2 border-[#0E5F85] rounded-[32px] bg-white px-8 py-6"
+              >
+                <div className="flex items-center gap-6">
+                  <img
+                    src={doc.avatar_url || "/image/doctor.png"}
+                    alt={doc.name}
+                    className="w-24 h-24 rounded-full object-cover"
+                  />
+
+                  <div>
+                    <div className="text-[18px] font-extrabold text-slate-800">
+                      {doc.name} • {doc.dept}
+                    </div>
+
+                    <div className="text-[15px] text-[#2C4D5F] mt-1">
+                      {doc.place || "Hospital not added"} • ⭐ {doc.rating}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => onBookDoctor(doc)}
+                  className="bg-[#0B3D56] text-white px-8 py-4 rounded-[24px] text-[24px] font-extrabold"
+                >
+                  অ্যাপয়েন্টমেন্ট
+                </button>
+              </div>
+            ))}
+          </Section>
+        )}
+      </div>
     </div>
   );
 }
 
 /* -------------------- Storage helpers -------------------- */
-const STORAGE_KEY = "symptombot.messages.v1";
-const CONVOS_KEY = "symptombot.conversations.v1";
-const loadHistory = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw && JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
+const getPatientId = () => {
+  const keys = [
+    "patient_user",
+    "auth",
+    "patientUser",
+    "patient",
+    "authUser",
+    "loggedInUser",
+    "currentUser",
+    "user",
+  ];
+
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+
+      if (!raw) continue;
+
+      const user = JSON.parse(raw);
+
+      const id =
+        user?.patient_user_id ||
+        user?.patient_id ||
+        user?.id ||
+        user?.user_id ||
+        user?.data?.patient_user_id ||
+        user?.data?.patient_id ||
+        user?.data?.id ||
+        user?.user?.patient_user_id ||
+        user?.user?.patient_id ||
+        user?.user?.id;
+
+      const email = user?.email || user?.data?.email || user?.user?.email;
+
+      if (id) return `patient_${String(id)}`;
+      if (email)
+        return `patient_${String(email).replace(/[^a-zA-Z0-9]/g, "_")}`;
+    } catch {}
   }
+
+  return "no_patient_logged_in";
 };
-const saveHistory = (m) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(m.slice(-200)));
-  } catch {}
-};
-const loadConversations = () => {
-  try {
-    return JSON.parse(localStorage.getItem(CONVOS_KEY)) || [];
-  } catch {
-    return [];
-  }
-};
-const saveConversations = (list) => {
-  try {
-    localStorage.setItem(CONVOS_KEY, JSON.stringify(list.slice(-20)));
-  } catch {}
-};
-const hash = (msgs) => {
-  try {
-    const s = JSON.stringify(msgs);
-    let h = 0;
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return String(h);
-  } catch {
-    return String(Date.now());
-  }
-};
+
 
 /* ---------- Disease → Dept mapping + Doctors fetch ---------- */
 function extractPredictedDisease(triage) {
-  const title = triage?.primary?.title?.trim() || "";
-  if (title) return title;
-  const firstLine = Array.isArray(triage?.primary?.lines)
-    ? triage.primary.lines[0]
-    : "";
-  return (firstLine || "").trim();
+  const conditions = triage?.possible_conditions || [];
+
+  if (conditions.length > 0) {
+    const sorted = [...conditions].sort(
+      (a, b) => Number(b.probability || 0) - Number(a.probability || 0),
+    );
+
+    return sorted[0]?.name || "";
+  }
+
+  return "";
 }
 function mapDiseaseToDeptFromTable(disease) {
   const s = (disease || "").toLowerCase();
-  if (/myocardial infarction|অ্যাটাক|heart attack|অ্যাঞ্জাইনা|coronary/.test(s))
+
+  if (/dengue|ডেঙ্গু|fever|জ্বর|typhoid|malaria/.test(s))
+    return "Medicine";
+
+  if (/heart attack|অ্যাটাক|coronary|বুকে ব্যথা/.test(s))
     return "Cardiology";
-  if (/asthma|copd|শ্বাসকষ্ট|wheez|pneumonia/.test(s)) return "Pulmonology";
-  if (/stroke|tia|epilep|seizure|মৃগী|পার্কিনসন|মাথা/.test(s))
+
+  if (/asthma|copd|শ্বাসকষ্ট|pneumonia/.test(s))
+    return "Pulmonology";
+
+  if (/stroke|seizure|মাথা|migraine/.test(s))
     return "Neurology";
-  if (/urticaria|eczema|psoriasis|rash|চুলকানি|স্কিন/.test(s))
+
+  if (/rash|চুলকানি|স্কিন/.test(s))
     return "Dermatology";
-  if (/uti|dysuria|প্রস্রাব|kidney|stone/.test(s)) return "Urology";
-  if (/pcos|fibroid|menorrhagia|পিরিয়ড|প্রেগ/.test(s)) return "Gynecology";
-  if (/diarrh|ibs|ulcer|gastr|পেট|লিভার|jaundice/.test(s))
+
+  if (/uti|প্রস্রাব|kidney/.test(s))
+    return "Urology";
+
+  if (/পিরিয়ড|pregnancy|প্রেগ/.test(s))
+    return "Gynecology";
+
+  if (/diarrh|gastr|পেট|লিভার|jaundice/.test(s))
     return "Gastroenterology";
-  if (/diabetes|thyroid|হরমোন/.test(s)) return "Endocrinology";
-  if (/arthritis|joint|back pain|হাড়/.test(s)) return "Orthopedics";
-  return "Internal Medicine";
+
+  if (/diabetes|thyroid|হরমোন/.test(s))
+    return "Endocrinology";
+
+  if (/joint|back pain|হাড়/.test(s))
+    return "Orthopedics";
+
+  return "Medicine";
 }
-async function fetchDoctorsForDisease(API_BASE, disease, dept, limit = 6) {
+async function fetchDoctorsForDisease(API_BASE, disease, dept, limit = 2) {
   const url =
     `${API_BASE}/doctors/recommend` +
     `?disease=${encodeURIComponent(disease)}` +
     `&dept=${encodeURIComponent(dept)}` +
     `&limit=${limit}`;
+
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Doctors API ${res.status}`);
+
+  if (!res.ok) {
+    throw new Error(`Doctors API ${res.status}`);
+  }
+
   const data = await res.json();
+
   const items = (data.items || data.result || data.data || []).map((d) => ({
-    name: d.name || d.full_name || "অজানা ডাক্তার",
-    dept: d.dept || d.department || dept,
-    place: d.place || d.hospital || d.clinic || "",
-    dist: d.dist || d.district || d.city || "",
-    rating: d.rating ?? d.avg_rating ?? "—",
+    id: d.id,
+    name: d.name || "অজানা ডাক্তার",
+    dept: d.specialization || d.department || dept,
+    place: d.working_hospital_name || "",
+    rating: d.rating ?? "—",
   }));
+
   return items.slice(0, limit);
 }
 
@@ -337,7 +457,51 @@ export default function AISuggestionChatPanel() {
   const [params] = useSearchParams();
   const bootMessage = (params.get("q") || "").trim();
 
+  const PATIENT_ID = getPatientId();
+
+  const STORAGE_KEY = `symptombot.messages.v1.${PATIENT_ID}`;
+  const CONVOS_KEY = `symptombot.conversations.v1.${PATIENT_ID}`;
+
+  console.log("CHAT PATIENT_ID =", PATIENT_ID);
+
+  const loadHistory = () => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw && JSON.parse(raw);
+
+      return Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const saveHistory = (m) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(m.slice(-200)));
+    } catch {}
+  };
+
+  const loadConversations = () => {
+    try {
+      const all = JSON.parse(localStorage.getItem(CONVOS_KEY)) || [];
+
+      return all.filter((c) => {
+        return c.patient_id === PATIENT_ID;
+      });
+    } catch {
+      return [];
+    }
+  };
+
+  const saveConversations = (list) => {
+    try {
+      localStorage.setItem(CONVOS_KEY, JSON.stringify(list.slice(-20)));
+    } catch {}
+  };
+
   const currentIsArchivedRef = useRef(false);
+  const restoredFromHistoryRef = useRef(false);
+  const [chatReady, setChatReady] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -362,43 +526,70 @@ export default function AISuggestionChatPanel() {
   // to avoid double doctor fetch for same triage blob
   const lastDoctorMsgRef = useRef("");
 
-  // Boot: greeting or restore
+  // Boot: restore active chat on reload/back, otherwise show greeting
   useEffect(() => {
     const history = loadHistory();
+
     if (history?.length) {
+      restoredFromHistoryRef.current = true;
       setMessages(history);
+      setChatReady(true);
       return;
     }
+
     let cancelled = false;
+
     (async () => {
       try {
         const res = await fetch(`${API_BASE}/bot`);
         const data = res.ok ? await res.json() : {};
-        if (!cancelled)
+
+        if (!cancelled) {
           setMessages([
             {
               role: "assistant",
               text: data?.message || "হ্যালো! 👋 কেমন আছেন?",
             },
           ]);
+          setChatReady(true);
+        }
       } catch {
-        if (!cancelled)
+        if (!cancelled) {
           setMessages([{ role: "assistant", text: "হ্যালো! 👋 কেমন আছেন?" }]);
+          setChatReady(true);
+        }
       }
     })();
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Auto-send initial ?q=
+  // Auto-send initial ?q= only once per user/session
   useEffect(() => {
+    if (!chatReady) return;
     if (!bootMessage) return;
-    const t = setTimeout(() => sendMessage(bootMessage), 60);
-    return () => clearTimeout(t);
-  }, [bootMessage]);
+    if (restoredFromHistoryRef.current) return;
 
-  useEffect(() => saveHistory(messages), [messages]);
+    const alreadySentKey = `symptombot.boot.sent.${PATIENT_ID}.${bootMessage}`;
+    const alreadySent = sessionStorage.getItem(alreadySentKey);
+
+    if (alreadySent) return;
+
+    sessionStorage.setItem(alreadySentKey, "1");
+
+    const t = setTimeout(() => {
+      sendMessage(bootMessage);
+    }, 80);
+
+    return () => clearTimeout(t);
+  }, [bootMessage, chatReady]);
+
+  useEffect(() => {
+    if (!chatReady) return;
+    saveHistory(messages);
+  }, [messages, chatReady]);
   useEffect(() => {
     listRef.current?.scrollTo({
       top: listRef.current.scrollHeight,
@@ -415,12 +606,30 @@ export default function AISuggestionChatPanel() {
   const quickMode = useMemo(
     () =>
       /এগুলোর কোনোটা কি আছে|আরও নির্দিষ্ট করতে|সারাংশের আগে/gi.test(
-        lastAssistant
+        lastAssistant,
       ),
-    [lastAssistant]
+    [lastAssistant],
   );
 
-  const suggestions = useMemo(() => deriveSuggestions(messages), [messages]);
+  const lastBot = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant" && m.data);
+
+  const defaultSuggestions = [
+    { id: "d1", text: "বুকে ব্যথা ও শ্বাসকষ্ট" },
+    { id: "d2", text: "জ্বর ৩ দিন, গলা ব্যথা" },
+    { id: "d3", text: "মাথা ঘোরা ও বমিভাব" },
+    { id: "d4", text: "পেট ব্যথা ও ডায়রিয়া" },
+    { id: "d5", text: "চুলকানি, র‍্যাশ ও জ্বর" },
+  ];
+
+  const suggestions =
+    lastBot?.data?.suggested_replies?.length > 0
+      ? lastBot.data.suggested_replies.map((text, i) => ({
+          id: `ai-${i}`,
+          text,
+        }))
+      : defaultSuggestions;
 
   async function sendMessage(raw) {
     currentIsArchivedRef.current = false;
@@ -450,11 +659,18 @@ export default function AISuggestionChatPanel() {
       const res = await fetch(`${API_BASE}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({
+          message: text,
+          history: messages.slice(-12),
+        }),
       });
       if (!res.ok) throw new Error(`Server ${res.status}`);
       const data = await res.json();
-      setMessages((p) => [...p, { role: "assistant", text: data.reply }]);
+      console.log("CHAT RESPONSE =", data);
+
+      const assistantMessage = normalizeChatResponse(data);
+
+      setMessages((p) => [...p, assistantMessage]);
     } catch (e) {
       setError("সার্ভারে পৌঁছানো যায়নি। FastAPI চলছে কি?");
       setMessages((p) => [
@@ -469,8 +685,21 @@ export default function AISuggestionChatPanel() {
       setSendingSuggestion(null);
     }
   }
+  function hash(obj) {
+    try {
+      const str = JSON.stringify(obj);
+      let h = 0;
 
-  function startNewChat() {
+      for (let i = 0; i < str.length; i++) {
+        h = (h * 31 + str.charCodeAt(i)) >>> 0;
+      }
+
+      return `${h}_${str.length}_${Date.now()}`;
+    } catch {
+      return String(Date.now());
+    }
+  }
+  function archiveCurrentChat() {
     if (
       messages.length > 0 &&
       !currentIsArchivedRef.current &&
@@ -478,17 +707,60 @@ export default function AISuggestionChatPanel() {
     ) {
       const all = loadConversations();
       const h = hash(messages);
-      if (!all.length || all[all.length - 1].hash !== h) {
+
+      if (!all.some((c) => JSON.stringify(c.messages) === JSON.stringify(messages))) {
         all.push({
           id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
           ts: Date.now(),
           hash: h,
+          patient_id: PATIENT_ID,
           messages,
         });
+
         saveConversations(all);
       }
+
+      currentIsArchivedRef.current = true;
     }
+  }
+
+  function goBackToDashboard() {
+    archiveCurrentChat();
+
     localStorage.removeItem(STORAGE_KEY);
+
+    if (bootMessage) {
+      sessionStorage.removeItem(
+        `symptombot.boot.sent.${PATIENT_ID}.${bootMessage}`,
+      );
+    }
+
+    setMessages([]);
+    setInput("");
+    setError("");
+    currentIsArchivedRef.current = false;
+
+    navigate("/PatientDashboard");
+  }
+
+  function clearActiveChat() {
+    localStorage.removeItem(STORAGE_KEY);
+
+    if (bootMessage) {
+      sessionStorage.removeItem(
+        `symptombot.boot.sent.${PATIENT_ID}.${bootMessage}`,
+      );
+    }
+
+    restoredFromHistoryRef.current = false;
+    lastDoctorMsgRef.current = "";
+  }
+
+
+  function startNewChat() {
+    archiveCurrentChat();
+    clearActiveChat();
+
     setMessages([]);
     setInput("");
     setError("");
@@ -579,12 +851,12 @@ export default function AISuggestionChatPanel() {
           priceMin != null && priceMax != null
             ? `৳${priceMin}–৳${priceMax}`
             : priceMin != null
-            ? `~৳${priceMin}+`
-            : priceMax != null
-            ? `≤৳${priceMax}`
-            : it.price
-            ? String(it.price)
-            : "মূল্য অজানা";
+              ? `~৳${priceMin}+`
+              : priceMax != null
+                ? `≤৳${priceMax}`
+                : it.price
+                  ? String(it.price)
+                  : "মূল্য অজানা";
         const head = [
           brand ? `**${brand}**` : "",
           strength || "",
@@ -613,10 +885,10 @@ export default function AISuggestionChatPanel() {
                 sMin != null && sMax != null
                   ? ` (৳${sMin}–৳${sMax})`
                   : sMin != null
-                  ? ` (~৳${sMin}+)`
-                  : sMax != null
-                  ? ` (≤৳${sMax})`
-                  : "";
+                    ? ` (~৳${sMin}+)`
+                    : sMax != null
+                      ? ` (≤৳${sMax})`
+                      : "";
               return `${sb}${sp}`;
             })
             .join(", ");
@@ -624,7 +896,7 @@ export default function AISuggestionChatPanel() {
         }
       });
       lines.push(
-        "\nℹ️ দাম লোকেশন/ফার্মেসি অনুসারে কিছুটা কম-বেশি হতে পারে। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।"
+        "\nℹ️ দাম লোকেশন/ফার্মেসি অনুসারে কিছুটা কম-বেশি হতে পারে। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।",
       );
       return lines.join("\n");
     } catch (e) {
@@ -674,7 +946,7 @@ export default function AISuggestionChatPanel() {
             role: "assistant",
             text: `❌ সার্ভার ত্রুটি (HTTP ${res.status}):\n${raw.slice(
               0,
-              800
+              800,
             )}`,
           },
         ]);
@@ -704,7 +976,7 @@ export default function AISuggestionChatPanel() {
         { role: "assistant", text: `❌ আপলোড ত্রুটি:\n${String(e)}` },
       ]);
       setUploadErr(
-        "আপলোড ব্যর্থ হয়েছে। আবার চেষ্টা করুন। (ফাইল: ছবি বা PDF দিন)"
+        "আপলোড ব্যর্থ হয়েছে। আবার চেষ্টা করুন। (ফাইল: ছবি বা PDF দিন)",
       );
     } finally {
       setUploadBusy(false);
@@ -719,6 +991,15 @@ export default function AISuggestionChatPanel() {
   }
 
   /* ---------- AUTO doctor suggestions based on predicted disease ---------- */
+  function isFinalPrediction(triage) {
+    return (
+      triage?.possible_conditions?.length > 0 &&
+      (triage?.home_care?.length > 0 ||
+        triage?.nextSteps?.length > 0 ||
+        triage?.red_flags?.length > 0) &&
+      (!triage?.follow_up_questions || triage.follow_up_questions.length === 0)
+    );
+  }
   useEffect(() => {
     if (!messages.length) return;
 
@@ -731,8 +1012,10 @@ export default function AISuggestionChatPanel() {
     // avoid refetching for the same assistant text
     if (lastDoctorMsgRef.current === last.text) return;
 
-    const triage = parseTriagePayload(last.text);
+    const triage = last.data || parseTriagePayload(last.text);
     if (!triage) return;
+
+    if (!isFinalPrediction(triage)) return;
 
     // if payload already has specialists, do nothing
     if (Array.isArray(triage.specialists) && triage.specialists.length) return;
@@ -750,7 +1033,7 @@ export default function AISuggestionChatPanel() {
           API_BASE,
           disease,
           dept,
-          6
+          2,
         );
         if (cancelled || !doctors?.length) return;
         const payload = { specialists: doctors };
@@ -758,7 +1041,8 @@ export default function AISuggestionChatPanel() {
           ...prev,
           {
             role: "assistant",
-            text: "```json\n" + JSON.stringify(payload) + "\n```",
+            text: JSON.stringify(payload),
+            data: payload,
           },
         ]);
       } catch (e) {
@@ -794,7 +1078,7 @@ export default function AISuggestionChatPanel() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => navigate("/PatientDashboard")}
+            onClick={goBackToDashboard}
             className="bg-white text-[#0B3D56] rounded-full px-3.5 py-2 font-bold"
           >
             ← ড্যাশবোর্ড
@@ -851,7 +1135,7 @@ export default function AISuggestionChatPanel() {
                         <button
                           onClick={(e) => handleSuggestionClick(e, s)}
                           disabled={sendingSuggestion === s.id || loading}
-                          className="w-full text-left px-3 py-2 rounded-xl border border-[rgba(0,0,0,0.06)] bg-[#F8FAFB] text-slate-900 font-semibold hover:bg-white disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="w-full rounded-2xl bg-white px-4 py-4 text-[22px] leading-8 font-semibold text-left shadow-sm"
                         >
                           {sendingSuggestion === s.id
                             ? "পাঠানো হচ্ছে…"
@@ -880,7 +1164,9 @@ export default function AISuggestionChatPanel() {
                         const f = e.target.files?.[0];
                         e.target.value = "";
                         if (!f) return;
-                        navigate("/PrescriptionChat", { state: { file: f } });
+                        navigate("/patient/prescription-chat", {
+                          state: { file: f },
+                        });
                       }}
                     />
 
@@ -949,16 +1235,47 @@ export default function AISuggestionChatPanel() {
                   )}
                   {messages.map((m, i) => {
                     if (m.role === "assistant") {
-                      const payload = parseTriagePayload(m.text);
-                      return payload ? (
-                        <TriageCards
-                          key={i}
-                          payload={payload}
-                          onBookDoctor={(doc) => alert(`Book ${doc.name}`)}
-                        />
-                      ) : (
-                        <Bubble key={i} role={m.role} text={m.text} />
-                      );
+                      const payload = m.data || parseTriagePayload(m.text);
+                      if (payload) {
+                        const isTinyReply =
+                          !payload?.primary?.title?.trim() &&
+                          (!payload?.understood_symptoms ||
+                            payload.understood_symptoms.length === 0) &&
+                          (!payload?.possible_conditions ||
+                            payload.possible_conditions.length === 0) &&
+                          (!payload?.follow_up_questions ||
+                            payload.follow_up_questions.length === 0) &&
+                          (!payload?.home_care ||
+                            payload.home_care.length === 0) &&
+                          (!payload?.nextSteps ||
+                            payload.nextSteps.length === 0) &&
+                          (!payload?.specialists ||
+                            payload.specialists.length === 0);
+
+                        if (isTinyReply) {
+                          return (
+                            <Bubble
+                              key={i}
+                              role="assistant"
+                              text={
+                                payload?.primary?.lines?.[0] || "ঠিক আছে 👍"
+                              }
+                            />
+                          );
+                        }
+
+                        return (
+                          <TriageCards
+                            key={i}
+                            payload={payload}
+                            onBookDoctor={(doc) =>
+                              navigate(`/book-appointment/${doc.id}`)
+                            }
+                          />
+                        );
+                      }
+
+                      return <Bubble key={i} role={m.role} text={m.text} />;
                     }
                     return <Bubble key={i} role={m.role} text={m.text} />;
                   })}
@@ -1050,7 +1367,7 @@ export default function AISuggestionChatPanel() {
                             setMessages(c.messages || []);
                             localStorage.setItem(
                               STORAGE_KEY,
-                              JSON.stringify(c.messages || [])
+                              JSON.stringify(c.messages || []),
                             );
                             currentIsArchivedRef.current = true;
                             setShowHistory(false);
@@ -1077,7 +1394,7 @@ export default function AISuggestionChatPanel() {
                         localStorage.removeItem(CONVOS_KEY);
                         setLsBump((v) => v + 1);
                         setHistoryNotice(
-                          "✅ সব চ্যাট ইতিহাস মুছে ফেলা হয়েছে।"
+                          "✅ সব চ্যাট ইতিহাস মুছে ফেলা হয়েছে।",
                         );
                         setTimeout(() => setHistoryNotice(""), 2500);
                       }}
@@ -1132,7 +1449,7 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
         s
           .replace(/^•/g, "")
           .replace(/[।.]+$/g, "")
-          .trim()
+          .trim(),
       )
       .filter(Boolean);
   }
@@ -1167,7 +1484,7 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
         if (e.key === "Enter" && canSubmit) {
           e.preventDefault();
           onSubmit?.(
-            none ? { value: "কিছু নেই", display: "কিছু নেই" } : undefined
+            none ? { value: "কিছু নেই", display: "কিছু নেই" } : undefined,
           );
         }
       }}
@@ -1192,7 +1509,7 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
                 ? setDraft(
                     split(draft)
                       .filter((x) => x !== label)
-                      .join(", ")
+                      .join(", "),
                   )
                 : setDraft([...new Set([...split(draft), label])].join(", "));
             return (
@@ -1232,7 +1549,7 @@ function QuickReplies({ lastAssistant, onDraft, onSubmit }) {
           type="button"
           onClick={() =>
             onSubmit?.(
-              none ? { value: "কিছু নেই", display: "কিছু নেই" } : undefined
+              none ? { value: "কিছু নেই", display: "কিছু নেই" } : undefined,
             )
           }
           disabled={!canSubmit}

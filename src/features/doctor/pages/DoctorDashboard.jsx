@@ -12,9 +12,7 @@ export default function DoctorDashboard() {
 
   const auth =
     JSON.parse(
-      localStorage.getItem("auth") ||
-      sessionStorage.getItem("auth") ||
-      "null"
+      localStorage.getItem("auth") || sessionStorage.getItem("auth") || "null",
     ) || null;
 
   const token = localStorage.getItem("token") || auth?.token || "";
@@ -37,6 +35,9 @@ export default function DoctorDashboard() {
   });
 
   const [todayAppts, setTodayAppts] = useState([]);
+  const [privateAppointmentRequests, setPrivateAppointmentRequests] = useState(
+    [],
+  );
   const [assignedHospitals, setAssignedHospitals] = useState([]);
   const [onlineList, setOnlineList] = useState([]);
   const [reviews, setReviews] = useState([]);
@@ -44,20 +45,6 @@ export default function DoctorDashboard() {
   useEffect(() => {
     if (!token || !DOCTOR_ID) navigate("/login", { replace: true });
   }, [token, DOCTOR_ID, navigate]);
-
-  useEffect(() => {
-    if (!DOCTOR_ID) return;
-
-    const onConnect = () =>
-      socket.emit("auth", { type: "doctor", id: DOCTOR_ID });
-
-    socket.on("connect", onConnect);
-    if (socket.connected) onConnect();
-
-    return () => {
-      socket.off("connect", onConnect);
-    };
-  }, [DOCTOR_ID]);
 
   const loadDashboard = useCallback(async () => {
     if (!DOCTOR_ID) return;
@@ -78,7 +65,7 @@ export default function DoctorDashboard() {
 
       const s = await fetch(
         `${API}/api/doctor/dashboard/summary?doctor_id=${DOCTOR_ID}`,
-        { headers }
+        { headers },
       );
       const sj = await s.json();
 
@@ -87,9 +74,19 @@ export default function DoctorDashboard() {
         setTodayAppts(sj.appointments_today || []);
       }
 
+      const pr = await fetch(
+        `${API}/api/doctor/appointments/pending?doctor_id=${DOCTOR_ID}`,
+        { headers },
+      );
+      const prj = await pr.json();
+
+      if (prj.ok) {
+        setPrivateAppointmentRequests(prj.appointments || []);
+      }
+
       const ah = await fetch(
         `${API}/api/doctor/assigned-hospitals?doctor_id=${DOCTOR_ID}`,
-        { headers }
+        { headers },
       );
       const ahj = await ah.json();
 
@@ -99,7 +96,7 @@ export default function DoctorDashboard() {
 
       const oc = await fetch(
         `${API}/api/doctor/online-consultations?doctor_id=${DOCTOR_ID}`,
-        { headers }
+        { headers },
       );
       const ocj = await oc.json();
 
@@ -109,7 +106,7 @@ export default function DoctorDashboard() {
 
       const rv = await fetch(
         `${API}/api/doctor/reviews?doctor_id=${DOCTOR_ID}`,
-        { headers }
+        { headers },
       );
       const rvj = await rv.json();
 
@@ -120,6 +117,27 @@ export default function DoctorDashboard() {
       console.warn(e);
     }
   }, [DOCTOR_ID, token]);
+
+  useEffect(() => {
+    if (!DOCTOR_ID) return;
+
+    const onConnect = () =>
+      socket.emit("auth", { type: "doctor", id: DOCTOR_ID });
+
+    const onAppointmentNew = () => {
+      loadDashboard();
+    };
+
+    socket.on("connect", onConnect);
+    socket.on("appointment:new", onAppointmentNew);
+
+    if (socket.connected) onConnect();
+
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("appointment:new", onAppointmentNew);
+    };
+  }, [DOCTOR_ID, loadDashboard]);
 
   useEffect(() => {
     loadDashboard();
@@ -147,16 +165,24 @@ export default function DoctorDashboard() {
       });
 
       const j = await r.json();
-      if (j.ok) await loadDashboard();
+
+      if (j.ok) {
+        await loadDashboard();
+      }
     } catch (e) {
       console.warn(e);
     }
   };
+
   const apptPageSize = 4;
-  const apptTotalPages = Math.max(1, Math.ceil(todayAppts.length / apptPageSize));
+  const apptTotalPages = Math.max(
+    1,
+    Math.ceil(todayAppts.length / apptPageSize),
+  );
+
   const visibleAppts = todayAppts.slice(
     apptPage * apptPageSize,
-    apptPage * apptPageSize + apptPageSize
+    apptPage * apptPageSize + apptPageSize,
   );
 
   const nextApptPage = () => {
@@ -166,12 +192,13 @@ export default function DoctorDashboard() {
   const prevApptPage = () => {
     setApptPage((p) => (p - 1 + apptTotalPages) % apptTotalPages);
   };
+
   const avgReviewRating =
     reviews.length > 0
       ? (
-        reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
-        reviews.length
-      ).toFixed(1)
+          reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
+          reviews.length
+        ).toFixed(1)
       : "0.0";
 
   return (
@@ -242,15 +269,13 @@ export default function DoctorDashboard() {
                       {profile?.active ? "সক্রিয়" : "নিষ্ক্রিয়"}
                     </p>
                     <p>
-                      <b>রেজিস্ট্রেশন নং:</b>{" "}
-                      {profile?.registration_no || "—"}
+                      <b>রেজিস্ট্রেশন নং:</b> {profile?.registration_no || "—"}
                     </p>
                     <p>
                       <b>চেম্বার:</b> {profile?.address || "—"}
                     </p>
                     <p>
-                      <b>ভিজিটিং আওয়ার:</b>{" "}
-                      {profile?.visiting_hours || "—"}
+                      <b>ভিজিটিং আওয়ার:</b> {profile?.visiting_hours || "—"}
                     </p>
                   </div>
                 </div>
@@ -271,8 +296,8 @@ export default function DoctorDashboard() {
                   • শীর্ষ রোগনির্ণয়:{" "}
                   {summary.top_diagnoses?.length
                     ? summary.top_diagnoses
-                      .map((d) => `${d.diagnosis} (${d.percent}%)`)
-                      .join(", ")
+                        .map((d) => `${d.diagnosis} (${d.percent}%)`)
+                        .join(", ")
                     : "—"}
                 </li>
               </ul>
@@ -287,9 +312,64 @@ export default function DoctorDashboard() {
           <KpiCard title="আপনার রেটিং" value={`${avgReviewRating}/5`} />
         </section>
 
+        <section className="mt-8 bg-[#CAD3D2]/90 rounded-[24px] px-8 py-5 shadow-lg">
+          <h3 className="text-3xl font-extrabold text-[#0E5F85] text-center mb-6">
+            নতুন অ্যাপয়েন্টমেন্ট রিকোয়েস্ট
+          </h3>
+
+          {privateAppointmentRequests.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-white/80 text-center font-semibold text-[#0E5F85]">
+              কোনো নতুন অ্যাপয়েন্টমেন্ট রিকোয়েস্ট নেই
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+              {privateAppointmentRequests.map((a) => (
+                <div
+                  key={a.id}
+                  className="bg-white rounded-[18px] p-4 shadow-md text-[#0E5F85]"
+                >
+                  <h4 className="font-extrabold text-xl">
+                    {a.patient_name || "রোগী"}
+                  </h4>
+
+                  <p className="font-bold mt-2">বয়স: {a.age || "—"}</p>
+                  <p className="font-bold">জেন্ডার: {a.gender || "—"}</p>
+                  <p className="font-bold">
+                    ব্লাড গ্রুপ: {a.blood_group || "—"}
+                  </p>
+                  <p className="font-bold">ফোন: {a.phone || "—"}</p>
+                  <p className="font-bold">ইমেইল: {a.email || "—"}</p>
+                  <p className="font-bold">লক্ষণ: {a.symptoms || "—"}</p>
+                  <p className="font-bold">ধরন: {a.appointment_type || "—"}</p>
+                  <p className="font-bold">
+                    তারিখ: {a.appointment_date || "—"}
+                  </p>
+                  <p className="font-bold">সময়: {a.appointment_time || "—"}</p>
+
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      onClick={() => setStatus(a.id, "Accepted")}
+                      className="px-3 py-1 rounded-lg bg-green-600 text-white text-sm font-bold"
+                    >
+                      গ্রহণ
+                    </button>
+
+                    <button
+                      onClick={() => setStatus(a.id, "Declined")}
+                      className="px-3 py-1 rounded-lg bg-red-500 text-white text-sm font-bold"
+                    >
+                      বাতিল
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         <section className="mt-8 bg-[#CAD3D2]/90 rounded-[24px] px-8 py-5 shadow-lg relative">
           <div className="flex items-center justify-center relative mb-6">
-            <h3 className="text-4xl font-extrabold text-[#0E5F85]">
+            <h3 className="text-3xl font-extrabold text-[#0E5F85]">
               আজকের অ্যাপয়েন্টমেন্ট
             </h3>
 
@@ -316,9 +396,9 @@ export default function DoctorDashboard() {
                 {visibleAppts.map((a) => {
                   const time = a.scheduled_at
                     ? new Date(a.scheduled_at).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })
                     : "—";
 
                   return (
@@ -402,8 +482,9 @@ export default function DoctorDashboard() {
                 {Array.from({ length: apptTotalPages }).map((_, i) => (
                   <span
                     key={i}
-                    className={`w-2 h-2 rounded-full ${i === apptPage ? "bg-[#0E5F85]" : "bg-white"
-                      }`}
+                    className={`w-2 h-2 rounded-full ${
+                      i === apptPage ? "bg-[#0E5F85]" : "bg-white"
+                    }`}
                   />
                 ))}
               </div>
@@ -414,7 +495,7 @@ export default function DoctorDashboard() {
         <section className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-[#CAD3D2]/90 rounded-[24px] px-7 py-5 shadow-lg">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="text-4xl font-extrabold text-[#0E5F85]">
+              <h3 className="text-3xl font-extrabold text-[#0E5F85]">
                 অনলাইন কনসালটেশন
               </h3>
               <button className="px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
@@ -431,9 +512,9 @@ export default function DoctorDashboard() {
                 onlineList.map((c) => {
                   const time = c.scheduled_at
                     ? new Date(c.scheduled_at).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })
                     : "—";
 
                   return (
@@ -482,7 +563,7 @@ export default function DoctorDashboard() {
           </div>
 
           <div className="bg-[#CAD3D2]/90 rounded-[24px] px-7 py-5 shadow-lg">
-            <h3 className="text-4xl font-extrabold text-[#0E5F85] mb-5">
+            <h3 className="text-3xl font-extrabold text-[#0E5F85] mb-5">
               রোগীর রিভিউ
             </h3>
 
@@ -556,7 +637,8 @@ export default function DoctorDashboard() {
       </main>
 
       <footer className="bg-[#0B3D56] text-white text-center text-sm py-4 px-4">
-        © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
+        © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত
+        চিকিৎসকের পরামর্শ নিন।
       </footer>
     </div>
   );
@@ -565,10 +647,9 @@ export default function DoctorDashboard() {
 function KpiCard({ title, value }) {
   return (
     <div className="bg-[#D9E2E6] rounded-[24px] py-6 px-4 text-center shadow-md">
-      <div className="text-2xl md:text-3xl font-extrabold text-[#0E5F85]">
-        {title}
-      </div>
-      <div className="text-3xl md:text-4xl font-extrabold text-[#0E5F85] mt-2">
+      <div className="text-lg md:text-xl font-bold text-[#0E5F85]">{title}</div>
+
+      <div className="text-lg md:text-2xl font-extrabold text-[#0E5F85] mt-2">
         {value}
       </div>
     </div>

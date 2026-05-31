@@ -14,102 +14,92 @@ export default function LandingPage() {
 
   return (
     <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4]">
-      {/* Navbar */}
-      <header className="text-[#CAD3D2] px-6 py-4 flex justify-between items-center max-w-8xl mx-auto px-24">
-        <div className="flex items-center space-x-2">
-          <img
-            src="/image/logo1.png"
-            alt="স্বাস্থ্যসহায়"
-            className="h-10 w-9"
-          />
-          <span className="font-bold text-3xl">স্বাস্থ্যসহায়</span>
-        </div>
-        <nav className="hidden md:flex space-x-7 text-md font-medium ">
-          <a
-            href="#"
-            className="transition transform hover:-translate-y-1 hover:shadow-4xl hover:text-white duration-300"
-            onClick={() => navigate("/")}
-          >
-            হোম
-          </a>
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault(); // stops page from jumping
-              scrollToWhy(); // smooth scroll
-            }}
-            className="transition transform hover:-translate-y-1 hover:shadow-4xl hover:text-white duration-300"
-          >
-            আমাদের সম্পর্কে
-          </a>
-          <a
-            href="#"
-            className="transition transform hover:-translate-y-1 hover:shadow-4xl hover:text-white duration-300"
-            onClick={() => navigate("/login")}
-          >
-            AI পরামর্শ
-          </a>
-          <a
-            href="#"
-            className="transition transform hover:-translate-y-1 hover:shadow-4xl hover:text-white duration-300"
-            onClick={() => navigate("/login")}
-          >
-            জরুরি সাহাযতা
-          </a>
-          <a
-            href="#"
-            className="transition transform hover:-translate-y-1 hover:shadow-4xl hover:text-white duration-300"
-          >
-            যোগাযোগ
-          </a>
-        </nav>
-        <div className="flex space-x-3">
-          <button
-            onClick={() => navigate("/login")}
-            className="bg-[#00214D] px-5 py-2 font-medium rounded-full shadow-[0_5px_10px_rgba(0,0,0,0.4)] hover:-translate-y-1 hover:shadow-lg hover:bg-[#003580] transition duration-300"
-          >
-            লগইন
-          </button>
-          <button
-            onClick={() => navigate("/register")}
-            className="bg-[#00214D] px-5 py-2 font-medium rounded-full shadow-[0_5px_10px_rgba(0,0,0,0.4)] hover:-translate-y-1 hover:shadow-lg hover:bg-[#003580] transition duration-300"
-          >
-            রেজিস্টার
-          </button>
+      {/* ✅ FIXED NAVBAR */}
+      <header className="fixed top-0 left-0 w-full z-50 text-[#CAD3D2] bg-gradient-to-r from-[#0A4F73]/95 via-[#07506F]/95 to-[#0B6B8D]/95 backdrop-blur-xl border-b border-white/25 shadow-[0_8px_30px_rgba(0,0,0,0.25)]">
+        <div className="max-w-8xl mx-auto px-24 py-4 flex justify-between items-center">
+          <div className="flex items-center space-x-2">
+            <img
+              src="/image/logo1.png"
+              alt="স্বাস্থ্যসহায়"
+              className="h-10 w-9"
+            />
+            <span className="font-bold text-3xl">স্বাস্থ্যসহায়</span>
+          </div>
+
+          <nav className="hidden md:flex space-x-7 text-md font-medium">
+            <a
+              onClick={() => navigate("/")}
+              className="hover:text-white cursor-pointer"
+            >
+              হোম
+            </a>
+            <a
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToWhy();
+              }}
+              className="hover:text-white cursor-pointer"
+            >
+              আমাদের সম্পর্কে
+            </a>
+            <a
+              onClick={() => navigate("/login")}
+              className="hover:text-white cursor-pointer"
+            >
+              AI পরামর্শ
+            </a>
+            <a
+              onClick={() => navigate("/login")}
+              className="hover:text-white cursor-pointer"
+            >
+              জরুরি সাহাযতা
+            </a>
+            <a className="hover:text-white cursor-pointer">যোগাযোগ</a>
+          </nav>
+
+          <div className="flex space-x-3">
+            <button
+              onClick={() => navigate("/login")}
+              className="bg-[#00214D] px-5 py-2 rounded-full hover:bg-[#003580]"
+            >
+              লগইন
+            </button>
+            <button
+              onClick={() => navigate("/register")}
+              className="bg-[#00214D] px-5 py-2 rounded-full hover:bg-[#003580]"
+            >
+              রেজিস্টার
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Hero */}
+      {/* ✅ HERO (margin added to avoid overlap) */}
       <section
-        className="relative bg-cover bg-center h-[700px] flex items-center"
-        style={{
-          backgroundImage: "url('/image/hero4.jpeg')",
-        }}
+        className="relative mt-18 bg-cover bg-center h-[700px] flex items-center"
+        style={{ backgroundImage: "url('/image/hero4.jpeg')" }}
       >
-        <div className="absolute inset-0 bg-[#155C7F]/"></div>
-        <div className="relative z-10 max-w-8xl  px-24">
-          <h1 className="text-6xl font-bold leading-snug text-black ">
+        <div className="relative z-10 max-w-8xl px-24">
+          <h1 className="text-6xl font-bold leading-snug text-black">
             আপনার হাতের মুঠোয় <br />
-            <span className="text-8xl text-[#155C7F] ">স্বাস্থ্য সহায়তা</span>
+            <span className="text-8xl text-[#155C7F]">স্বাস্থ্য সহায়তা</span>
           </h1>
-          <p className="mt-4 w-140 text-black text-2xl">
-            AI ভিত্তিক স্বাস্থ্য পরামর্শ, ডাক্তার খোঁজ ও জরুরি সাহাযতা, যেকোনো
-            সময়, যেকোনো জায়গায়
+
+          <p className="mt-4 text-black text-2xl">
+            AI ভিত্তিক স্বাস্থ্য পরামর্শ, ডাক্তার খোঁজ ও জরুরি সাহাযতা
           </p>
+
           <div className="mt-6 flex space-x-4">
             <button
               onClick={() => navigate("/login")}
-              className="bg-[#155C7F] text-[#CAD3D2] text-lg px-7 py-2 rounded-full shadow-[0_5px_10px_rgba(0,0,0,0.4)] hover:-translate-y-1 hover:shadow-4xl hover:bg-[#003580] transition duration-300"
+              className="bg-[#155C7F] text-white px-6 py-2 rounded-full"
             >
               শুরু করুন
             </button>
+
             <button
-              href="#"
-              onClick={(e) => {
-                e.preventDefault(); // stops page from jumping
-                scrollToWhy(); // smooth scroll
-              }}
-              className="bg-[#155C7F] text-[#CAD3D2] text-lg px-5 py-2 rounded-full shadow-[0_5px_10px_rgba(0,0,0,0.4)] hover:-translate-y-1 hover:shadow-4xl hover:bg-[#003580] transition duration-300"
+              onClick={scrollToWhy}
+              className="bg-[#155C7F] text-white px-6 py-2 rounded-full"
             >
               আরও জানুন
             </button>

@@ -74,14 +74,28 @@ export default function LoginPage() {
       // Always reset old sessions and store new auth in localStorage only
       localStorage.removeItem("auth");
       localStorage.removeItem("token");
+      localStorage.removeItem("patient_user");
       sessionStorage.removeItem("auth");
       sessionStorage.removeItem("token");
 
+
       localStorage.setItem(
         "auth",
-        JSON.stringify({ token: data.token, user: data.user })
+        JSON.stringify({ token: data.token, user: data.user }),
       );
-      localStorage.setItem("token", data.token); // convenience for old reads
+
+      localStorage.setItem("token", data.token);
+
+      if (form.role === "patient") {
+        localStorage.setItem(
+          "patient_user",
+          JSON.stringify({
+            patient_user_id: data.user?.id,
+            name: data.user?.name || data.user?.full_name || "",
+            email: data.user?.email || form.identifier,
+          }),
+        );
+      }
 
       navigate(routeForRole(form.role), { replace: true });
     } catch (e) {

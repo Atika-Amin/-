@@ -1,9 +1,26 @@
 // src/HospitalRegister.jsx
 import React, { useState, useEffect } from "react";
+
+import { useLoadScript, Autocomplete } from "@react-google-maps/api";
 import { useNavigate } from "react-router-dom";
+
 
 export default function HospitalRegister() {
   const navigate = useNavigate();
+
+  const { isLoaded } = useLoadScript({
+    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
+    libraries: ["places"],
+  });
+
+  const [autocomplete, setAutocomplete] = useState(null);
+
+  const [placeData, setPlaceData] = useState({
+    google_place_id: "",
+    formatted_address: "",
+    latitude: "",
+    longitude: "",
+  });
 
   const [form, setForm] = useState({
     name: "",
@@ -70,6 +87,12 @@ export default function HospitalRegister() {
         email: form.email,
         address: form.address,
         hospital_type: form.hospital_type,
+
+        google_place_id: placeData.google_place_id,
+        formatted_address: placeData.formatted_address,
+        latitude: placeData.latitude,
+        longitude: placeData.longitude,
+
         registration_no: extra.registration_no || undefined,
         password: form.password,
         confirm_password: form.confirm_password,
@@ -91,7 +114,7 @@ export default function HospitalRegister() {
 
       if (!res.ok) throw new Error(pickErrorMessage(data));
       // ✅ go to login (no token returned from /hospital/register)
-      navigate("/HospitalDashboard", { replace: true });
+      navigate("/login", { replace: true });
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -203,7 +226,6 @@ export default function HospitalRegister() {
                 onChange={onChange}
                 required
                 maxLength={20}
-                pattern="[0-9+\-()\s]{6,}"
                 disabled={loading}
                 autoComplete="tel"
                 className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
@@ -233,18 +255,52 @@ export default function HospitalRegister() {
               <label className="block text-[#155C7F] font-semibold mb-1">
                 বর্তমান ঠিকানা :
               </label>
-              <input
-                name="address"
-                type="text"
-                placeholder="হাসপাতালের বর্তমান ঠিকানা লিখুন"
-                value={form.address}
-                onChange={onChange}
-                required
-                maxLength={255}
-                disabled={loading}
-                autoComplete="street-address"
-                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-              />
+
+              {isLoaded ? (
+                <Autocomplete
+                  onLoad={(auto) => setAutocomplete(auto)}
+                  onPlaceChanged={() => {
+                    const place = autocomplete?.getPlace();
+
+                    if (!place?.geometry?.location) return;
+
+                    const lat = place.geometry.location.lat();
+                    const lng = place.geometry.location.lng();
+
+                    setForm((s) => ({
+                      ...s,
+                      address: place.formatted_address || place.name || "",
+                    }));
+
+                    setPlaceData({
+                      google_place_id: place.place_id || "",
+                      formatted_address: place.formatted_address || "",
+                      latitude: lat,
+                      longitude: lng,
+                    });
+                  }}
+                >
+                  <input
+                    name="address"
+                    type="text"
+                    placeholder="হাসপাতালের নাম বা ঠিকানা লিখুন"
+                    value={form.address}
+                    onChange={onChange}
+                    required
+                    disabled={loading}
+                    autoComplete="street-address"
+                    className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+                  />
+                </Autocomplete>
+              ) : (
+                <input
+                  name="address"
+                  type="text"
+                  placeholder="Loading Google Maps..."
+                  disabled
+                  className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl"
+                />
+              )}
             </div>
 
             <div>
