@@ -18,14 +18,50 @@ export default function HospitalProfile() {
   const HOSPITAL_ID = id
     ? Number(id)
     : auth?.user?.role === "hospital"
-    ? auth.user.id
-    : null;
+      ? auth.user.id
+      : null;
 
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [okMsg, setOkMsg] = useState("");
+  const [editUnitModal, setEditUnitModal] = useState(false);
+  const [editingUnit, setEditingUnit] = useState(null);
+
 
   const [profile, setProfile] = useState(null);
+  const [units, setUnits] = useState([]);
+  useEffect(() => {
+    if (!HOSPITAL_ID) return;
+
+    const headers = token
+      ? { Authorization: `Bearer ${token}` }
+      : {};
+
+    async function loadUnits() {
+      try {
+        const r = await fetch(
+          `${API}/api/hospital/units?hospital_id=${HOSPITAL_ID}`,
+          { headers }
+        );
+
+        const j = await r.json();
+
+        if (j.ok) {
+          setUnits(j.data || []);
+        }
+      } catch (e) {
+        console.log("Failed to load units", e);
+      }
+    }
+
+    loadUnits();
+  }, [HOSPITAL_ID, token]);
+
+  const [unitForm, setUnitForm] = useState({
+    name: "",
+    code: "",
+    total_beds: "",
+  });
   const [form, setForm] = useState({
     name: "",
     phone: "",
@@ -41,6 +77,8 @@ export default function HospitalProfile() {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [unitPage, setUnitPage] = useState(0);
+
 
   useEffect(() => {
     if (!token || !HOSPITAL_ID) {
@@ -100,6 +138,33 @@ export default function HospitalProfile() {
     };
   }, [previewUrl]);
 
+
+
+  const [activities, setActivities] = useState([]);
+  useEffect(() => {
+    if (!HOSPITAL_ID) return;
+
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+    async function loadActivities() {
+      try {
+        const r = await fetch(`${API}/api/hospital/profile/${HOSPITAL_ID}/activities`, {
+          headers,
+        });
+
+        const j = await r.json();
+
+        if (j.ok) {
+          setActivities(j.data || []);
+        }
+      } catch (e) {
+        console.log("Activity load failed:", e);
+      }
+    }
+
+    loadActivities();
+  }, [HOSPITAL_ID, token]);
+
   const onChange = (e) => {
     const { name, value, type, checked } = e.target;
 
@@ -107,6 +172,113 @@ export default function HospitalProfile() {
       ...s,
       [name]: type === "checkbox" ? (checked ? 1 : 0) : value,
     }));
+  };
+  const handleAddUnit = async () => {
+    if (!unitForm.name.trim()) {
+      alert("ইউনিট নাম দিন");
+      return;
+    }
+
+    try {
+      const isEdit = !!unitForm.id;
+
+      const res = await fetch(
+        isEdit
+          ? `${API}/api/hospital/units/${unitForm.id}`
+          : `${API}/api/hospital/units`,
+        {
+          method: isEdit ? "PUT" : "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+          },
+          body: JSON.stringify({
+            hospital_id: HOSPITAL_ID,
+            name: unitForm.name,
+            code: unitForm.code,
+            total_beds: Number(unitForm.total_beds || 0),
+          }),
+        }
+      );
+
+      const data = await res.json();
+
+      if (!data.ok) {
+        alert(data.error || "ইউনিট সংরক্ষণ করা যায়নি");
+        return;
+      }
+
+      if (isEdit) {
+        setUnits((prev) =>
+          prev.map((u) =>
+            u.id === unitForm.id
+              ? {
+                ...u,
+                name: unitForm.name,
+                code: unitForm.code,
+                total_beds: unitForm.total_beds,
+              }
+              : u
+          )
+        );
+      } else {
+        setUnits((prev) => [
+          ...prev,
+          {
+            id: data.id,
+            name: unitForm.name,
+            code: unitForm.code,
+            total_beds: unitForm.total_beds,
+          },
+        ]);
+      }
+
+      setUnitForm({
+        id: null,
+        name: "",
+        code: "",
+        total_beds: "",
+      });
+    } catch (e) {
+      console.error(e);
+      alert("Server error");
+    }
+  };
+
+  const handleEditUnit = (unit) => {
+    setUnitForm({
+      id: unit.id,
+      name: unit.name || "",
+      code: unit.code || "",
+      total_beds: unit.total_beds || "",
+    });
+  };
+
+  const handleDeleteUnit = async (id) => {
+    if (!confirm("এই ইউনিটটি রিমুভ করতে চান?")) return;
+
+    try {
+      const res = await fetch(`${API}/api/hospital/units/${id}`, {
+        method: "DELETE",
+        headers: token
+          ? { Authorization: `Bearer ${token}` }
+          : {},
+      });
+
+      const data = await res.json();
+
+      if (!data.ok) {
+        alert(data.error || "ইউনিট রিমুভ করা যায়নি");
+        return;
+      }
+
+      setUnits((prev) => prev.filter((u) => u.id !== id));
+    } catch (e) {
+      console.error(e);
+      alert("Server error");
+    }
   };
 
   const authHeaders = {
@@ -243,8 +415,73 @@ export default function HospitalProfile() {
   const avatarSrc =
     previewUrl || profile?.avatar_url || "/image/avatar-hospital.png";
 
+  const openEditUnit = (unit) => {
+    setEditingUnit({
+      ...unit,
+      total_beds: unit.total_beds || "",
+    });
+
+    setEditUnitModal(true);
+  };
+
+  const updateUnit = async (e) => {
+    e.preventDefault();
+
+    try {
+      const r = await fetch(
+        `${API}/api/hospital/units/${editingUnit.id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: editingUnit.name,
+            code: editingUnit.code,
+            total_beds: Number(editingUnit.total_beds || 0),
+          }),
+        }
+      );
+
+      const j = await r.json();
+
+      if (!j?.ok) {
+        alert(j?.error || "ইউনিট আপডেট করা যায়নি");
+        return;
+      }
+
+      setUnits((prev) =>
+        prev.map((u) =>
+          u.id === editingUnit.id ? editingUnit : u
+        )
+      );
+
+      setEditUnitModal(false);
+    } catch {
+      alert("ইউনিট আপডেট করা যায়নি");
+    }
+  };
+
+  const UNITS_PER_PAGE = 3;
+
+  const visibleUnits = units.slice(
+    unitPage * UNITS_PER_PAGE,
+    unitPage * UNITS_PER_PAGE + UNITS_PER_PAGE
+  );
+
+  const totalUnitPages = Math.ceil(units.length / UNITS_PER_PAGE);
+
+  const prevUnitPage = () => {
+    setUnitPage((p) => Math.max(0, p - 1));
+  };
+
+  const nextUnitPage = () => {
+    setUnitPage((p) => Math.min(totalUnitPages - 1, p + 1));
+  };
+
   return (
-    <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">
+    <div className="text-gray-800 font-size: 20px bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
         <div className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
@@ -258,7 +495,7 @@ export default function HospitalProfile() {
 
           <button
             onClick={() => navigate(-1)}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20"
+            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 font-size: 17px"
           >
             ← ফিরে যান
           </button>
@@ -406,6 +643,7 @@ export default function HospitalProfile() {
                 <label className="block text-sm text-[#2C4D5F] mb-1">
                   বেড সংখ্যা
                 </label>
+
                 <input
                   name="bed_number"
                   value={form.bed_number}
@@ -416,10 +654,11 @@ export default function HospitalProfile() {
                 />
               </div>
 
-              <div className="md:col-span-2">
+              <div>
                 <label className="block text-sm text-[#2C4D5F] mb-1">
                   ঠিকানা
                 </label>
+
                 <input
                   name="address"
                   value={form.address}
@@ -443,23 +682,23 @@ export default function HospitalProfile() {
 
               <button
                 onClick={saveInfo}
-                className="ml-auto px-4 py-2 rounded-xl bg-[#0B3D56] text-white hover:bg-[#082e41]"
+                className="ml-auto px-4 py-2 rounded-xl bg-[#0B3D56] text-white hover:bg-[#082e41] font-size: 17px"
               >
                 পরিবর্তন সংরক্ষণ
               </button>
             </div>
 
-            <h3 className="text-xl font-bold text-[#0E5F85] mt-6 mb-3">
+            <h3 className="text-xl font-bold text-[#0E5F85] mt-6 mb-3 font-size: 17px">
               পাসওয়ার্ড পরিবর্তন
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-4 items-center">
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-4 items-center ">
               <input
                 type="password"
                 value={newPwd}
                 onChange={(e) => setNewPwd(e.target.value)}
                 placeholder="নতুন পাসওয়ার্ড"
-                className="h-11 rounded-xl px-4 bg-white ring-1 ring-black/10 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                className="h-11 rounded-xl px-4 bg-white ring-1 ring-black/10 focus:outline-none focus:ring-2 focus:ring-[#0E5F85] "
               />
 
               <input
@@ -467,7 +706,7 @@ export default function HospitalProfile() {
                 value={confirmPwd}
                 onChange={(e) => setConfirmPwd(e.target.value)}
                 placeholder="পাসওয়ার্ড পুনরায় লিখুন"
-                className="h-11 rounded-xl px-4 bg-white ring-1 ring-black/10 focus:outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                className="h-11 rounded-xl px-4 bg-white ring-1 ring-black/10 focus:outline-none focus:ring-2 focus:ring-[#0E5F85] font-size: 17px"
               />
 
               <button
@@ -483,20 +722,184 @@ export default function HospitalProfile() {
           </div>
         </div>
 
-        <div className="mt-6 bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
-          <h4 className="text-lg font-bold text-[#0E5F85] mb-3">
-            সাম্প্রতিক কার্যকলাপ
-          </h4>
-          <div className="text-sm text-[#2C4D5F]">
-            — (API যুক্ত করলে এখানে দেখাবেন)
+        <div className="mt-6 grid grid-cols-1 gap-6 ">
+          <div className="bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10 w-full">
+            <h4 className="text-2x1 font-bold text-[#0E5F85] mb-4 ">
+              বিশেষ ইউনিটসমূহ
+            </h4>
+
+
+
+            {/* Units List */}
+            {units.length === 0 ? (
+              <div className="text-sm text-[#2C4D5F]">
+                এখনো কোনো বিশেষ ইউনিট যোগ করা হয়নি
+              </div>
+            ) : (
+
+              <div className="relative px-8">
+                {unitPage > 0 && (
+                  <button
+                    type="button"
+                    onClick={prevUnitPage}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 text-[#0E5F85] hover:text-[#0B4F6C] text-7xl font-bold z-10 transition"
+                  >
+                    ‹
+                  </button>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {visibleUnits.map((unit) => (
+                    <div
+                      key={unit.id}
+                      className="bg-white rounded-2xl p-5 ring-1 ring-black/10 shadow-sm hover:shadow-md transition min-h-[170px] flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="text-2x1 font-bold text-[#0E5F85]">
+                          {unit.name}
+                        </div>
+
+                        <div className="text-sm text-[#5B7280] mt-2">
+                          ইউনিট কোড:{" "}
+                          <span className="font-semibold text-[#234]">
+                            {unit.code || "—"}
+                          </span>
+                        </div>
+
+                        <div className="text-sm text-[#5B7280] mt-1">
+                          মোট বেড:{" "}
+                          <span className="font-semibold text-[#234]">
+                            {unit.total_beds ?? "—"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-5 flex items-center justify-between">
+                        <span className="inline-block px-3 py-1 rounded-full bg-[#E7F4FA] text-[#0E5F85] text-sm font-semibold">
+                          সক্রিয় ইউনিট
+                        </span>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => openEditUnit(unit)}
+                            className="px-3 py-1 rounded-lg bg-[#0E5F85] text-white text-sm hover:bg-[#0C5071]"
+                          >
+                            এডিট
+                          </button>
+
+                          <button
+                            onClick={() => handleDeleteUnit(unit.id)}
+                            className="px-3 py-1 rounded-lg bg-red-600 text-white text-sm hover:bg-red-700"
+                          >
+                            রিমুভ
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {unitPage < totalUnitPages - 1 && (
+                  <button
+                    type="button"
+                    onClick={nextUnitPage}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 text-[#0E5F85] hover:text-[#0B4F6C] text-7xl font-bold z-10 transition"
+                  >
+                    ›
+                  </button>
+                )}
+              </div>
+
+            )}
           </div>
+
+          {/* <div className="bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
+            <h4 className="text-lg font-bold text-[#0E5F85] mb-3">
+              সাম্প্রতিক কার্যকলাপ
+            </h4>
+
+            <div className="text-sm text-[#2C4D5F]">
+              — (এখনো কোনো সাম্প্রতিক কার্যকলাপ নেই)
+            </div>
+          </div> */}
         </div>
       </div>
 
-      <footer className="bg-[#0B3D56] text-white text-center text-sm py-4 px-4">
-        © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত
-        চিকিৎসকের পরামর্শ নিন।
+       <footer className="bg-[#0E5F85] text-white text-center text-sm py-4 px-4">
+        © ২০২৫ স্বাস্থ্যসহায় | সব তথ্য কেবল সহায়ক হিসেবে প্রদান করা হয়। সঠিক
+        চিকিৎসার জন্য সর্বদা নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
       </footer>
+
+      {editUnitModal && editingUnit && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+          onClick={() => setEditUnitModal(false)}
+        >
+          <div
+            className="bg-[#E6EAEE] rounded-3xl p-6 w-full max-w-xl shadow-2xl border border-[#C7D7E2]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-xl font-bold text-[#0B3D56]">
+                ইউনিট এডিট
+              </h3>
+
+              <button
+                onClick={() => setEditUnitModal(false)}
+                className="text-[#0E5F85] font-bold hover:text-red-600"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={updateUnit} className="space-y-4">
+              <input
+                value={editingUnit.name}
+                onChange={(e) =>
+                  setEditingUnit({
+                    ...editingUnit,
+                    name: e.target.value,
+                  })
+                }
+                placeholder="ইউনিট নাম"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:ring-2 focus:ring-[#0E5F85]"
+              />
+
+              <input
+                value={editingUnit.code}
+                onChange={(e) =>
+                  setEditingUnit({
+                    ...editingUnit,
+                    code: e.target.value,
+                  })
+                }
+                placeholder="ইউনিট কোড"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:ring-2 focus:ring-[#0E5F85]"
+              />
+
+              <input
+                type="number"
+                value={editingUnit.total_beds}
+                onChange={(e) =>
+                  setEditingUnit({
+                    ...editingUnit,
+                    total_beds: e.target.value,
+                  })
+                }
+                placeholder="মোট বেড"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:ring-2 focus:ring-[#0E5F85]"
+              />
+
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-[#0E5F85] text-white font-bold py-3 hover:bg-[#0C5071]"
+              >
+                পরিবর্তন সংরক্ষণ
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

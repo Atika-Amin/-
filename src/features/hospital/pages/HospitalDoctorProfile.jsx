@@ -54,7 +54,7 @@ export default function HospitalDoctorProfile() {
   const avatarSrc = profile?.avatar_url || "/image/placeholder-doctor.png";
 
   return (
-    <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">
+    <div className="text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">
       {/* Header bar (same style) */}
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
         <div className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
@@ -91,6 +91,9 @@ export default function HospitalDoctorProfile() {
               <ReadOnlyCard label="ফোন" value={profile?.phone} />
               <ReadOnlyCard label="বিশেষত্ব" value={profile?.specialization} />
               <ReadOnlyCard label="স্ট্যাটাস" value={profile?.active ? "সক্রিয়" : "নিষ্ক্রিয়"} />
+              <ReadOnlyCard label="ডিগ্রি" value={profile?.degree} />
+              <ReadOnlyCard label="ভিজিটিং সময়" value={profile?.visiting_hours} />
+              <ReadOnlyCard label="রেটিং" value={profile?.rating} />
             </div>
           </div>
 
@@ -106,22 +109,27 @@ export default function HospitalDoctorProfile() {
               <ReadOnlyField label="ডিগ্রি" value={profile?.degree} />
               <ReadOnlyField label="নিবন্ধন নম্বর (BMDC)" value={profile?.registration_no} />
               <ReadOnlyField label="ভিজিটিং সময়" value={profile?.visiting_hours} />
+              <ReadOnlyField label="কর্মরত হাসপাতাল" value={profile?.working_hospital_name} />
+              <ReadOnlyField label="রেটিং" value={profile?.rating} />
+              <ReadOnlyField label="মোট রিভিউ" value={profile?.rating_count} />
+              <ReadOnlyField label="স্ট্যাটাস" value={profile?.active ? "সক্রিয়" : "নিষ্ক্রিয়"} />
               <ReadOnlyField label="চেম্বারের ঠিকানা" value={profile?.address} />
             </div>
 
-            
+
           </div>
         </div>
 
         {/* Optional: activity/history placeholder */}
-        <div className="mt-6 bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
+        {/* <div className="mt-6 bg-[#CAD3D2]/85 rounded-3xl p-6 shadow ring-1 ring-black/10">
           <h4 className="text-lg font-bold text-[#0E5F85] mb-3">সাম্প্রতিক কার্যকলাপ</h4>
           <div className="text-sm text-[#2C4D5F]">— (API যুক্ত করলে এখানে দেখাবেন)</div>
-        </div>
+        </div> */}
       </div>
 
-      <footer className="bg-[#0B3D56] text-white text-center text-sm py-4 px-4">
-        © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
+      <footer className="bg-[#0E5F85] text-white text-center text-sm py-4 px-4">
+        © ২০২৫ স্বাস্থ্যসহায় | সব তথ্য কেবল সহায়ক হিসেবে প্রদান করা হয়। সঠিক
+        চিকিৎসার জন্য সর্বদা নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
       </footer>
     </div>
   );

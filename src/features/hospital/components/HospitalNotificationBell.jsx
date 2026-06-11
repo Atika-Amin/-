@@ -30,16 +30,22 @@ export default function HospitalNotificationBell({ hospitalId, token }) {
 
   // 🔔 refetch on any relevant socket ping
   useEffect(() => {
-    const onNudge = () => fetchNotifications();
+    if (!hospitalId) return;
+
+    const onNudge = () => {
+      fetchNotifications();
+    };
+
     socket.on("notification:new", onNudge);
     socket.on("invite:accepted", onNudge);
     socket.on("invite:declined", onNudge);
+
     return () => {
       socket.off("notification:new", onNudge);
       socket.off("invite:accepted", onNudge);
       socket.off("invite:declined", onNudge);
     };
-  }, []);
+  }, [hospitalId, token]);
 
   useEffect(() => {
     const onDocClick = (e) => { if (open && ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -49,12 +55,23 @@ export default function HospitalNotificationBell({ hospitalId, token }) {
 
   const markRead = async (id) => {
     setMarking(id);
+
     try {
-      await fetch(`${API}/api/hospital/notifications/${id}/read`, {
+      const r = await fetch(`${API}/api/hospital/notifications/${id}/read?hospital_id=${hospitalId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...headers },
       });
-      setNotifications((list) => list.filter((x) => x.id !== id));
+
+      const j = await r.json();
+
+      if (j?.ok) {
+        setNotifications([]);
+        setOpen(false);
+      } else {
+        console.error("Mark read failed:", j);
+      }
+    } catch (e) {
+      console.error("Mark read error:", e);
     } finally {
       setMarking(null);
     }
@@ -65,7 +82,7 @@ export default function HospitalNotificationBell({ hospitalId, token }) {
   return (
     <div className="relative" ref={ref}>
       <button
-        className="relative p-2 rounded-full hover:bg-white/10"
+        className="relative p-2 rounded-full hover:bg-white/15 transition"
         aria-label="Notifications"
         onClick={() => { const n = !open; setOpen(n); if (n) fetchNotifications(); }}
       >
@@ -75,21 +92,21 @@ export default function HospitalNotificationBell({ hospitalId, token }) {
           <path d="M8 15a4 4 0 008 0H8z" />
         </svg>
         {count > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 px-1.5 py-0.5 text-[10px] font-medium bg-red-600 text-white rounded-full">
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-bold bg-red-500 text-white rounded-full ring-2 ring-[#0E5F85]">
             {count}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-96 max-h-[28rem] overflow-auto bg-white text-gray-800 rounded-xl shadow-xl ring-1 ring-black/10 z-50">
+        <div className="absolute right-0 mt-3 w-96 max-h-[28rem] overflow-hidden bg-[#CAD3D2] text-[#0E5F85] rounded-3xl shadow-2xl ring-1 ring-black/5 z-50">
           <div className="px-3 py-2 border-b flex items-center justify-between">
             <div className="font-semibold">নোটিফিকেশন</div>
             <button className="text-xs text-blue-600 hover:underline disabled:opacity-50" onClick={fetchNotifications} disabled={loading}>
               {loading ? "লোড হচ্ছে…" : "রিফ্রেশ"}
             </button>
           </div>
-          <ul className="divide-y">
+          <ul className="divide-y max-h-[360px] overflow-y-auto custom-scroll">
             {notifications.length === 0 ? (
               <li className="p-3 text-sm text-gray-500">কোনো নতুন নোটিফিকেশন নেই</li>
             ) : notifications.map((n) => (
@@ -100,7 +117,7 @@ export default function HospitalNotificationBell({ hospitalId, token }) {
                   <button
                     className="px-3 py-1.5 rounded-full bg-gray-200 hover:bg-gray-300 text-sm disabled:opacity-60"
                     onClick={() => markRead(n.id)}
-                    disabled={marking === n.id}
+                    disabled={String(marking) === String(n.id)}
                   >
                     {marking === n.id ? "চিহ্নিত হচ্ছে…" : "পড়া হয়েছে চিহ্নিত করুন"}
                   </button>
