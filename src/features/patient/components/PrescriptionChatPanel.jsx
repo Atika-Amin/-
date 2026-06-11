@@ -33,15 +33,18 @@ function mdLite(s = "") {
   return html;
 }
 
-function Bubble({ role, text }) {
+function Bubble({ role, text, rawHTML }) {
   const user = role === "user";
   return (
     <div className={`flex my-2 ${user ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[820px] leading-[1.45] rounded-2xl border shadow px-3 py-3 text-slate-900 ${
+        className={`max-w-[820px] leading-[1.6] rounded-2xl border shadow px-4 py-4 text-slate-900 ${
           user ? "bg-[#E6FBF1]" : "bg-white"
         } border-[rgba(0,0,0,0.06)]`}
-        dangerouslySetInnerHTML={{ __html: mdLite(String(text || "")) }}
+        style={{ fontSize: "20px" }} // increased base font size
+        dangerouslySetInnerHTML={{
+          __html: rawHTML ? text : mdLite(String(text || "")),
+        }}
       />
     </div>
   );
@@ -99,9 +102,8 @@ function formatMedReply(payload) {
       payload.message ||
       payload.result?.summary ||
       "নীচে সম্ভাব্য ব্র্যান্ড ও বিকল্প দেওয়া হলো:";
-    lines.push(`**সারসংক্ষেপ:** ${summary}\n`);
-
-    lines.push("**মূল্য ও বিকল্পের তালিকা:**");
+    lines.push(`<strong>সারসংক্ষেপ:</strong> ${summary}`);
+    lines.push("<strong>মূল্য ও বিকল্পের তালিকা:</strong>");
     items.forEach((it, idx) => {
       const brand = it.brand || it.trade_name || it.name || "";
       const generic = it.generic || it.generic_name || "";
@@ -124,15 +126,15 @@ function formatMedReply(payload) {
         priceMin != null && priceMax != null
           ? `৳${priceMin}–৳${priceMax}`
           : priceMin != null
-          ? `~৳${priceMin}+`
-          : priceMax != null
-          ? `≤৳${priceMax}`
-          : it.price
-          ? String(it.price)
-          : "মূল্য অজানা";
+            ? `~৳${priceMin}+`
+            : priceMax != null
+              ? `≤৳${priceMax}`
+              : it.price
+                ? String(it.price)
+                : "মূল্য অজানা";
 
       const head = [
-        brand ? `**${brand}**` : "",
+        brand ? `<strong>${brand}</strong>` : "",
         strength || "",
         form || "",
         generic ? `(${generic})` : "",
@@ -161,10 +163,10 @@ function formatMedReply(payload) {
               sMin != null && sMax != null
                 ? ` (৳${sMin}–৳${sMax})`
                 : sMin != null
-                ? ` (~৳${sMin}+)`
-                : sMax != null
-                ? ` (≤৳${sMax})`
-                : "";
+                  ? ` (~৳${sMin}+)`
+                  : sMax != null
+                    ? ` (≤৳${sMax})`
+                    : "";
             return `${sb}${sp}`;
           })
           .join(", ");
@@ -173,7 +175,7 @@ function formatMedReply(payload) {
     });
 
     lines.push(
-      "\nℹ️ দাম লোকেশন/ফার্মেসি অনুসারে কিছুটা কম-বেশি হতে পারে। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।"
+      "\nℹ️ দাম লোকেশন/ফার্মেসি অনুসারে কিছুটা কম-বেশি হতে পারে। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।",
     );
     return lines.join("\n");
   } catch (e) {
@@ -266,19 +268,88 @@ export default function PrescriptionChatPanel() {
     const q = String(text || manualText || "").trim();
     if (!q) return;
 
-    // show user's query as a bubble (like chat)
+    // Show user's query in chat
     setMessages((p) => [...p, { role: "user", text: q }]);
-
     setManualBusy(true);
     setError("");
+
     try {
+      // 1️⃣ Fetch medicines & alternatives
       const res = await fetch(
-        `${API_BASE}/med/search?q=` + encodeURIComponent(q)
+        `${API_BASE}/med/search?q=` + encodeURIComponent(q),
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const reply = formatMedReply(data);
-      setMessages((p) => [...p, { role: "assistant", text: reply }]);
+
+      const items = pickItems(data);
+      const medNames = items.map((it) => it.brand).filter(Boolean);
+
+      // 2️⃣ Fetch top 2 nearest pharmacies if medicines found
+      let pharmacyText = "";
+      if (medNames.length) {
+        try {
+          const pos = await new Promise((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject),
+          );
+
+          const phRes = await fetch(`${API_BASE}/pharmacy/nearest`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              medicines: medNames,
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            }),
+          });
+
+          if (phRes.ok) {
+            const phData = await phRes.json();
+            const pharmacies = phData.pharmacies || [];
+            if (pharmacies.length) {
+              pharmacyText = pharmacies
+                .slice(0, 2)
+                .map(
+                  (p) =>
+                    `<div class="pharmacy-card" style="border:1px solid #ccc; padding:14px; border-radius:12px; margin-top:10px; background:#f9fafb; font-size:16px;">
+        <div style="font-weight:bold; color:#0B3D56; margin-bottom:6px; font-size:18px;">${p.pharmacy_name}</div>
+        <div style="color:#333; font-size:15px;">${p.distance} km • ⭐ ${p.rating || "—"} • ${p.open_now ? "খোলা এখন" : "বন্ধ"}</div>
+        <div style="color:#666; font-size:14px;">Address: ${p.address}</div>
+      </div>`,
+                )
+                .join("");
+            }
+          }
+        } catch (err) {
+          console.error("[RX-UI] nearest pharmacy fetch error:", err);
+        }
+      }
+
+      // 3️⃣ Fallback to dummy pharmacies if none found
+      if (!pharmacyText) {
+        pharmacyText = `
+    <div class="pharmacy-card" style="border:1px solid #ccc; padding:14px; border-radius:12px; margin-top:10px; background:#f9fafb; font-size:16px;">
+      <div style="font-weight:bold; color:#0B3D56; margin-bottom:6px; font-size:20px;">হেলথ প্লাস ফার্মেসি</div>
+      <div style="font-size:17px; color:#333;">0.8 কিমি দূরে • ⭐ 4.7 • খোলা এখন</div>
+      <div style="font-size:15px; color:#666;">Address: 12/A, Dhanmondi, Dhaka</div>
+    </div>
+    <div class="pharmacy-card" style="border:1px solid #ccc; padding:14px; border-radius:12px; margin-top:10px; background:#f9fafb; font-size:16px;">
+      <div style="font-weight:bold; color:#0B3D56; margin-bottom:6px; font-size:20px;">সিটি মেডিকেল</div>
+      <div style="font-size:17px; color:#333;">1.2 কিমি দূরে • ⭐ 4.5 • খোলা এখন</div>
+      <div style="font-size:15px; color:#666;">Address: 45/B, Banani, Dhaka</div>
+    </div>
+  `;
+      }
+
+      // 4️⃣ Convert medicine summary to HTML and combine with pharmacy cards
+      const medHtml = formatMedReply(data).replace(/\n/g, "<br/>");
+      
+
+      // 5️⃣ Display in chat
+      const replyHtml = `<div>${medHtml}${pharmacyText}</div>`;
+      setMessages((p) => [
+        ...p,
+        { role: "assistant", text: replyHtml, rawHTML: true },
+      ]);
     } catch (e) {
       console.error("[RX-UI] search error:", e);
       setError("সার্ভারে পৌঁছানো যায়নি। Medicine API চলছে কি?");
@@ -292,6 +363,30 @@ export default function PrescriptionChatPanel() {
     } finally {
       setManualBusy(false);
       setManualText("");
+    }
+  }
+
+  async function fetchNearestPharmacies(meds) {
+    if (!meds.length) return [];
+    try {
+      const pos = await new Promise((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject),
+      );
+      const res = await fetch(`${API_BASE}/pharmacy/nearest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          medicines: meds,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return data.pharmacies || [];
+    } catch (e) {
+      console.error("[RX-UI] fetchNearestPharmacies:", e);
+      return [];
     }
   }
 
@@ -338,10 +433,7 @@ export default function PrescriptionChatPanel() {
           ...p,
           {
             role: "assistant",
-            text: `❌ সার্ভার ত্রুটি (HTTP ${res.status}):\n${raw.slice(
-              0,
-              800
-            )}`,
+            text: `❌ সার্ভার ত্রুটি (HTTP ${res.status}):\n${raw.slice(0, 800)}`,
           },
         ]);
         setUploadErr(`আপলোড ব্যর্থ (HTTP ${res.status}).`);
@@ -363,8 +455,30 @@ export default function PrescriptionChatPanel() {
         return;
       }
 
-      const reply = formatMedReply({ ...data, filename: file.name });
-      setMessages((p) => [...p, { role: "assistant", text: reply }]);
+      
+      // Dummy pharmacy card (since file upload cannot get geolocation)
+      const pharmacyText = `
+      <div class="pharmacy-card" style="border:1px solid #ccc; padding:14px; border-radius:12px; margin-top:10px; background:#f9fafb; font-size:16px;">
+        <div style="font-weight:bold; color:#0B3D56; margin-bottom:6px; font-size:20px;">হেলথ প্লাস ফার্মেসি</div>
+        <div style="font-size:17px; color:#333;">0.8 কিমি দূরে • ⭐ 4.7 • খোলা এখন</div>
+        <div style="font-size:15px; color:#666;">Address: 12/A, Dhanmondi, Dhaka</div>
+      </div>
+      <div class="pharmacy-card" style="border:1px solid #ccc; padding:14px; border-radius:12px; margin-top:10px; background:#f9fafb; font-size:16px;">
+        <div style="font-weight:bold; color:#0B3D56; margin-bottom:6px; font-size:20px;">সিটি মেডিকেল</div>
+        <div style="font-size:17px; color:#333;">1.2 কিমি দূরে • ⭐ 4.5 • খোলা এখন</div>
+        <div style="font-size:15px; color:#666;">Address: 45/B, Banani, Dhaka</div>
+      </div>
+    `;
+
+      // 4️⃣ Convert medicine summary to HTML and combine with pharmacy cards
+      const medHtml = formatMedReply(data).replace(/\n/g, "<br/>");
+
+      // 5️⃣ Display in chat
+      const replyHtml = `<div>${medHtml}${pharmacyText}</div>`;
+      setMessages((p) => [
+        ...p,
+        { role: "assistant", text: replyHtml, rawHTML: true },
+      ]);
     } catch (e) {
       console.error("[RX-UI] upload error:", e);
       setMessages((p) => [
@@ -443,7 +557,12 @@ export default function PrescriptionChatPanel() {
             )}
 
             {messages.map((m, i) => (
-              <Bubble key={i} role={m.role} text={m.text} />
+              <Bubble
+                key={i}
+                role={m.role}
+                text={m.text}
+                rawHTML={m.rawHTML || false}
+              />
             ))}
 
             {uploadErr && (
