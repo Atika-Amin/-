@@ -275,7 +275,7 @@ router.get("/hospital/doctors", async (req, res) => {
 
     // page data
     const offset = (page - 1) * pageSize;
-        const [rows] = await pool.query(
+    const [rows] = await pool.query(
       `SELECT
          hd.id,
          hd.hospital_id,
@@ -333,6 +333,71 @@ router.get("/hospital/doctors/:id", async (req, res) => {
   }
 });
 
+router.get("/profile/:hospitalId/activities", async (req, res) => {
+  try {
+    const hospitalId = req.params.hospitalId;
+
+    const [rows] = await pool.query(
+      `
+      (
+        SELECT
+          'doctor' AS type,
+          CONCAT('নতুন ডাক্তার যুক্ত হয়েছেন: ', du.name) AS title,
+          hd.created_at AS created_at
+        FROM hospital_doctors hd
+        JOIN doctor_users du
+          ON du.id = hd.doctor_user_id
+        WHERE hd.hospital_id = ?
+      )
+
+      UNION ALL
+
+      (
+        SELECT
+          'patient' AS type,
+          CONCAT('রোগীর অ্যাপয়েন্টমেন্ট: ', COALESCE(pu.name, 'রোগী')) AS title,
+          da.created_at AS created_at
+        FROM doctor_appointments da
+
+        JOIN hospital_doctors hd
+          ON hd.doctor_user_id = da.doctor_id
+
+        LEFT JOIN patient_users pu
+          ON pu.id = da.patient_user_id
+
+        WHERE hd.hospital_id = ?
+      )
+
+      UNION ALL
+
+      (
+        SELECT
+          'emergency' AS type,
+          CONCAT('ইমার্জেন্সি কেস: ', COALESCE(he.title, 'Emergency handled')) AS title,
+          he.created_at AS created_at
+        FROM hospital_emergencies he
+        WHERE he.hospital_id = ?
+      )
+
+      ORDER BY created_at DESC
+      LIMIT 10
+      `,
+      [hospitalId, hospitalId, hospitalId]
+    );
+
+    res.json({
+      ok: true,
+      data: rows,
+    });
+  } catch (err) {
+    console.error("hospital activity error:", err);
+    res.status(500).json({
+      ok: false,
+      error: "Failed to load activities",
+    });
+  }
+});
+
 // POST /api/hospital/doctors
 router.post("/hospital/doctors", async (req, res) => {
   try {
@@ -360,10 +425,10 @@ router.put("/hospital/doctors/:id", async (req, res) => {
     const fields = [];
     const params = [];
 
-    if (name !== undefined)  { fields.push("name = ?");  params.push(name); }
+    if (name !== undefined) { fields.push("name = ?"); params.push(name); }
     if (phone !== undefined) { fields.push("phone = ?"); params.push(phone); }
     if (email !== undefined) { fields.push("email = ?"); params.push(email); }
-    if (active !== undefined){ fields.push("active = ?");params.push(active ? 1 : 0); }
+    if (active !== undefined) { fields.push("active = ?"); params.push(active ? 1 : 0); }
 
     if (!fields.length) return res.status(400).json({ ok: false, error: "No fields to update" });
 
@@ -469,7 +534,12 @@ router.get("/hospital/admissions", async (req, res) => {
 
     const where = ["hp.hospital_id = ?"];
     const params = [hospital_id];
-    if (active === 1) where.push("hp.discharged_at IS NULL");
+
+    if (active === 1) {
+      where.push("hp.discharged_at IS NULL");
+    } else {
+      where.push("hp.discharged_at IS NOT NULL");
+    }
 
     const whereSql = `WHERE ${where.join(" AND ")}`;
 
@@ -488,8 +558,10 @@ router.get("/hospital/admissions", async (req, res) => {
          hp.id,
          hp.hospital_id,
          hp.patient_user_id,
-         COALESCE(pu.name, hp.name)            AS name,
-         pu.phone, pu.email, pu.blood_group,
+         COALESCE(pu.name, hp.name) AS name,
+         COALESCE(pu.phone, hp.phone) AS phone,
+         pu.email,
+         pu.blood_group,
          hp.ward, hp.bed_no,
          hp.admitted_at, hp.discharged_at, hp.created_at
        FROM hospital_patients hp
@@ -516,74 +588,74 @@ router.get("/hospital/admissions", async (req, res) => {
 
 // POST /api/hospital/admissions
 router.post("/hospital/admissions", async (req, res) => {
-  const conn = await pool.getConnection();
   try {
     const {
       hospital_id,
+      patient_user_id,
+      assigned_doctor_id,
+      name,
+      phone,
       ward,
       bed_no,
+      reason,
       admitted_at,
-      patient_user_id,
-      phone,
-      email,
-      patient, // { name, phone?, email?, address?, blood_group? }
     } = req.body;
 
-    if (!hospital_id || !ward || !bed_no) {
-      conn.release();
-      return res.status(400).json({ ok: false, error: "hospital_id, ward, bed_no are required" });
+    const patientName = name || null;
+
+    if (!hospital_id || !ward || !bed_no || !name) {
+      return res.status(400).json({
+        ok: false,
+        error: "hospital_id, patient name, ward and bed_no are required",
+      });
     }
 
-    await conn.beginTransaction();
-
-    let puId = patient_user_id ? Number(patient_user_id) : null;
-
-    if (!puId && (phone || email)) {
-      const conds = [];
-      const args = [];
-      if (phone) { conds.push("phone = ?"); args.push(phone); }
-      if (email) { conds.push("email = ?"); args.push(email); }
-      const [found] = await conn.query(
-        `SELECT id FROM patient_users WHERE ${conds.join(" OR ")} LIMIT 1`,
-        args
-      );
-      if (found.length) puId = found[0].id;
-    }
-
-    if (!puId && patient?.name) {
-      const { name, phone: pPhone = null, email: pEmail = null, address = null, blood_group = null } = patient;
-      const [ins] = await conn.query(
-        `INSERT INTO patient_users (name, phone, email, address, blood_group, password_hash, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, '', NOW(), NOW())`,
-        [name, pPhone, pEmail, address, blood_group]
-      );
-      puId = ins.insertId;
-    }
-
-    let snapshotName = null;
-    if (puId) {
-      const [[p]] = await conn.query(`SELECT name FROM patient_users WHERE id = ?`, [puId]);
-      snapshotName = p?.name || null;
-    } else if (patient?.name) {
-      snapshotName = patient.name;
-    }
-
-    const [result] = await conn.query(
+    const [result] = await pool.query(
       `INSERT INTO hospital_patients
-       (hospital_id, patient_user_id, name, ward, bed_no, admitted_at, created_at)
-       VALUES (?, ?, ?, ?, ?, COALESCE(?, NOW()), NOW())`,
-      [Number(hospital_id), puId, snapshotName, ward, bed_no, admitted_at || null]
+   (
+     hospital_id,
+     patient_user_id,
+     assigned_doctor_id,
+     name,
+     phone,
+     ward,
+     bed_no,
+     reason,
+     admitted_at,
+     created_at
+   )
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), NOW())`,
+      [
+        hospital_id,
+        patient_user_id || null,
+        assigned_doctor_id || null,
+        name,
+        phone || null,
+        ward,
+        bed_no,
+        reason || null,
+        admitted_at || null,
+      ]
     );
 
-    await conn.commit();
-    conn.release();
+    if (!result.insertId) {
+      return res.status(500).json({
+        ok: false,
+        error: "Admission was not saved",
+      });
+    }
 
-    res.status(201).json({ ok: true, id: result.insertId, patient_user_id: puId });
+    return res.status(201).json({
+      ok: true,
+      id: result.insertId,
+    });
   } catch (e) {
-    await conn.rollback();
-    conn.release();
-    console.error(e);
-    res.status(500).json({ ok: false, error: "Failed to create admission" });
+    console.error("admission create error:", e);
+
+    res.status(500).json({
+      ok: false,
+      error: e.sqlMessage || e.message || "Failed to create admission",
+    });
   }
 });
 
@@ -775,58 +847,58 @@ router.patch("/hospital/invites/:id/cancel", async (req, res) => {
   }
 });
 
- // POST /api/hospital/invite-doctor
- router.post("/hospital/invite-doctor", async (req, res) => {
-   try {
-     const { hospital_id, doctor_user_id, message = "" } = req.body || {};
-     if (!hospital_id || !doctor_user_id) {
-       return res.status(400).json({ ok: false, error: "hospital_id and doctor_user_id required" });
-     }
+// POST /api/hospital/invite-doctor
+router.post("/hospital/invite-doctor", async (req, res) => {
+  try {
+    const { hospital_id, doctor_user_id, message = "" } = req.body || {};
+    if (!hospital_id || !doctor_user_id) {
+      return res.status(400).json({ ok: false, error: "hospital_id and doctor_user_id required" });
+    }
 
-     const [ins] = await pool.query(
-       `INSERT INTO doctor_hospital_invites
+    const [ins] = await pool.query(
+      `INSERT INTO doctor_hospital_invites
           (hospital_id, doctor_user_id, status, message, created_at)
         VALUES (?, ?, 'Pending', ?, NOW())`,
-       [hospital_id, doctor_user_id, message || null]
-     );
+      [hospital_id, doctor_user_id, message || null]
+    );
 
-     const [[invite]] = await pool.query(
-       `SELECT i.id, i.hospital_id, i.doctor_user_id, i.status, i.message, i.created_at,
+    const [[invite]] = await pool.query(
+      `SELECT i.id, i.hospital_id, i.doctor_user_id, i.status, i.message, i.created_at,
                h.name AS hospital_name
         FROM doctor_hospital_invites i
         LEFT JOIN hospital_users h ON h.id = i.hospital_id
         WHERE i.id = ?`,
-       [ins.insertId]
-     );
+      [ins.insertId]
+    );
 
     // Persist a doctor notification (match behavior of /hospital/invites)
     try {
       await addNotificationForDoctor(pool, Number(doctor_user_id),
-       "হাসপাতাল থেকে নতুন আমন্ত্রণ",
+        "হাসপাতাল থেকে নতুন আমন্ত্রণ",
         `${invite?.hospital_name || "একটি হাসপাতাল"} আপনাকে আমন্ত্রণ পাঠিয়েছে।`
       );
-    } catch (_) {}
+    } catch (_) { }
 
-     // Realtime: notify the doctor’s room
-     if (global._emitTo) {
-       global._emitTo("doctor", Number(doctor_user_id), "invite:new", invite);
+    // Realtime: notify the doctor’s room
+    if (global._emitTo) {
+      global._emitTo("doctor", Number(doctor_user_id), "invite:new", invite);
       // Also nudge their bell
       global._emitTo("doctor", Number(doctor_user_id), "notification:new", { kind: "invite" });
-     }
+    }
 
-     res.status(201).json({ ok: true, data: invite });
-   } catch (e) {
-     console.error(e);
-     res.status(500).json({ ok: false, error: "Failed to send invite" });
-   }
- });
+    res.status(201).json({ ok: true, data: invite });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false, error: "Failed to send invite" });
+  }
+});
 
 
 // GET /api/hospital/notifications?hospital_id=123&unread=1
 router.get("/hospital/notifications", async (req, res) => {
   try {
     const hospital_id = Number(req.query.hospital_id || 0);
-    if (!hospital_id) return res.status(400).json({ ok:false, error:"hospital_id required" });
+    if (!hospital_id) return res.status(400).json({ ok: false, error: "hospital_id required" });
 
     const unreadOnly = req.query.unread === "1";
     const where = ["user_type='hospital'", "user_id=?"];
@@ -841,10 +913,10 @@ router.get("/hospital/notifications", async (req, res) => {
        LIMIT 50`,
       args
     );
-    res.json({ ok:true, data: rows });
+    res.json({ ok: true, data: rows });
   } catch (e) {
     console.error(e);
-    res.status(500).json({ ok:false, error:"Failed to load notifications" });
+    res.status(500).json({ ok: false, error: "Failed to load notifications" });
   }
 });
 
@@ -852,14 +924,31 @@ router.get("/hospital/notifications", async (req, res) => {
 router.patch("/hospital/notifications/:id/read", async (req, res) => {
   try {
     const id = Number(req.params.id || 0);
+    const hospital_id = Number(req.query.hospital_id || 0);
+
+    if (!id || !hospital_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "id and hospital_id required",
+      });
+    }
+
     await pool.query(
-      `UPDATE notifications SET is_read=1 WHERE id=? AND user_type='hospital'`,
-      [id]
+      `UPDATE notifications
+       SET is_read = 1
+       WHERE id = ?
+         AND user_type = 'hospital'
+         AND user_id = ?`,
+      [id, hospital_id]
     );
-    res.json({ ok:true });
+
+    res.json({ ok: true });
   } catch (e) {
     console.error(e);
-    res.status(500).json({ ok:false, error:"Failed to mark read" });
+    res.status(500).json({
+      ok: false,
+      error: "Failed to mark read",
+    });
   }
 });
 
@@ -1002,7 +1091,7 @@ router.patch("/doctor/invites/:id/accept", async (req, res) => {
           updated_at: new Date().toISOString(),
         }
       );
-    } catch {}
+    } catch { }
 
     // realtime doctor
     try {
@@ -1029,7 +1118,7 @@ router.patch("/doctor/invites/:id/accept", async (req, res) => {
           created_at: new Date().toISOString(),
         }
       );
-    } catch {}
+    } catch { }
 
     return res.json({
       ok: true,
@@ -1157,7 +1246,7 @@ router.delete("/hospital/links/:hospital_id/:doctor_user_id", async (req, res) =
       global._emitTo?.("doctor", doctor_user_id, "link:removed", {
         hospital_id, doctor_user_id, status: "cancelled", updated_at: new Date().toISOString(),
       });
-    } catch (_) {}
+    } catch (_) { }
 
     return res.json({ ok: true });
   } catch (e) {
@@ -1259,11 +1348,22 @@ router.patch("/hospital/appointments/:id/status", async (req, res) => {
       });
     }
 
+    let meetingRoom = null;
+    let meetingUrl = null;
+
+    if (status === "Accepted") {
+      meetingRoom = `shashthosohay-${appointmentId}-${Date.now()}`;
+      meetingUrl = `https://meet.jit.si/${meetingRoom}`;
+    }
+
     await pool.query(
       `UPDATE doctor_appointments
-       SET status = ?
-       WHERE id = ?`,
-      [status, appointmentId]
+   SET 
+     status = ?,
+     meeting_room = COALESCE(meeting_room, ?),
+     meeting_url = COALESCE(meeting_url, ?)
+   WHERE id = ?`,
+      [status, meetingRoom, meetingUrl, appointmentId]
     );
 
     // patient notification
@@ -1309,7 +1409,7 @@ router.patch("/hospital/appointments/:id/status", async (req, res) => {
           updated_at: new Date().toISOString(),
         }
       );
-    } catch {}
+    } catch { }
 
     res.json({
       ok: true,
@@ -1321,6 +1421,359 @@ router.patch("/hospital/appointments/:id/status", async (req, res) => {
     res.status(500).json({
       ok: false,
       error: "Failed to update appointment",
+    });
+  }
+});
+
+
+// ==========================
+// AMBULANCES
+// ==========================
+
+// GET /api/hospital/ambulances?hospital_id=1
+router.get("/hospital/ambulances", async (req, res) => {
+  try {
+    const hospital_id = Number(req.query.hospital_id || 0);
+
+    if (!hospital_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "hospital_id required",
+      });
+    }
+
+    const [rows] = await pool.query(
+      `
+      SELECT
+        id,
+        hospital_id,
+        vehicle_no,
+        tracking_number,
+        driver_name,
+        driver_phone,
+        driver_license_no,
+        driver_photo,
+        type,
+        status,
+        created_at
+      FROM hospital_ambulances
+      WHERE hospital_id = ?
+      ORDER BY created_at DESC
+      `,
+      [hospital_id]
+    );
+
+    res.json({
+      ok: true,
+      data: rows,
+    });
+  } catch (err) {
+    console.error("fetch ambulances error:", err);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to fetch ambulances",
+    });
+  }
+});
+
+// POST /api/hospital/ambulances
+// POST /api/hospital/ambulances
+router.post("/hospital/ambulances", upload.single("driver_photo"), async (req, res) => {
+  try {
+    const {
+      hospital_id,
+      vehicle_no,
+      tracking_number,
+      type,
+      driver_name,
+      driver_phone,
+      driver_license_no,
+    } = req.body;
+
+    if (!hospital_id || !vehicle_no || !tracking_number || !driver_name) {
+      return res.status(400).json({
+        ok: false,
+        error: "Required fields missing",
+      });
+    }
+
+    const driver_photo = req.file ? `/uploads/${req.file.filename}` : null;
+
+    const [result] = await pool.query(
+      `
+      INSERT INTO hospital_ambulances
+      (
+        hospital_id,
+        vehicle_no,
+        tracking_number,
+        type,
+        driver_name,
+        driver_phone,
+        driver_license_no,
+        driver_photo,
+        status,
+        created_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Available', NOW())
+      `,
+      [
+        hospital_id,
+        vehicle_no,
+        tracking_number,
+        type || "Basic Ambulance",
+        driver_name,
+        driver_phone || null,
+        driver_license_no || null,
+        driver_photo,
+      ]
+    );
+
+    res.status(201).json({
+      ok: true,
+      id: result.insertId,
+      message: "Ambulance saved successfully",
+    });
+  } catch (err) {
+    console.error("save ambulance error:", err);
+    res.status(500).json({
+      ok: false,
+      error: err.sqlMessage || "Failed to save ambulance",
+    });
+  }
+});
+
+// PATCH /api/hospital/ambulances/:id/release
+router.patch("/hospital/ambulances/:id/release", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+
+    await pool.query(
+      `
+      UPDATE hospital_ambulances
+      SET status = 'On Duty',
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [id]
+    );
+
+    res.json({
+      ok: true,
+      status: "On Duty",
+      message: "Ambulance is now on duty",
+    });
+  } catch (err) {
+    console.error("release ambulance error:", err);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to release ambulance",
+    });
+  }
+});
+
+router.patch("/hospital/ambulances/:id/arrived", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+
+    await pool.query(
+      `
+      UPDATE hospital_ambulances
+      SET status = 'Available',
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [id]
+    );
+
+    res.json({
+      ok: true,
+      status: "Available",
+      message: "Ambulance is available again",
+    });
+  } catch (err) {
+    console.error("ambulance arrived error:", err);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to update ambulance",
+    });
+  }
+});
+
+// DELETE /api/hospital/ambulances/:id
+router.delete("/hospital/ambulances/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+
+    await pool.query(
+      `DELETE FROM hospital_ambulances WHERE id = ?`,
+      [id]
+    );
+
+    res.json({
+      ok: true,
+      message: "Ambulance deleted",
+    });
+  } catch (err) {
+    console.error("delete ambulance error:", err);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to delete ambulance",
+    });
+  }
+});
+
+// GET hospital units
+router.get("/hospital/units", async (req, res) => {
+  try {
+    const hospital_id = Number(req.query.hospital_id || 0);
+
+    if (!hospital_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "hospital_id required",
+      });
+    }
+
+    const [rows] = await pool.query(
+      `
+      SELECT
+        id,
+        hospital_id,
+        name,
+        code,
+        total_beds,
+        created_at
+      FROM hospital_units
+      WHERE hospital_id = ?
+      ORDER BY name ASC
+      `,
+      [hospital_id]
+    );
+
+    res.json({
+      ok: true,
+      data: rows,
+    });
+  } catch (err) {
+    console.error(err);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to fetch units",
+    });
+  }
+});
+
+// POST hospital unit
+router.post("/hospital/units", async (req, res) => {
+  try {
+    const {
+      hospital_id,
+      name,
+      code,
+      total_beds,
+    } = req.body;
+
+    if (!hospital_id || !name) {
+      return res.status(400).json({
+        ok: false,
+        error: "hospital_id and name required",
+      });
+    }
+
+    const [result] = await pool.query(
+      `
+      INSERT INTO hospital_units
+      (
+        hospital_id,
+        name,
+        code,
+        total_beds,
+        created_at,
+        updated_at
+      )
+      VALUES
+      (
+        ?, ?, ?, ?, NOW(), NOW()
+      )
+      `,
+      [
+        hospital_id,
+        name,
+        code || null,
+        total_beds || 0,
+      ]
+    );
+
+    res.status(201).json({
+      ok: true,
+      id: result.insertId,
+    });
+  } catch (err) {
+    console.error(err);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to create unit",
+    });
+  }
+});
+
+// PUT hospital unit
+router.put("/hospital/units/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { name, code, total_beds } = req.body;
+
+    if (!id || !name) {
+      return res.status(400).json({
+        ok: false,
+        error: "id and name required",
+      });
+    }
+
+    await pool.query(
+      `
+      UPDATE hospital_units
+      SET name = ?,
+          code = ?,
+          total_beds = ?,
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [name, code || null, Number(total_beds || 0), id]
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("update unit error:", err);
+    res.status(500).json({
+      ok: false,
+      error: "Failed to update unit",
+    });
+  }
+});
+
+// DELETE hospital unit
+router.delete("/hospital/units/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+
+    await pool.query(
+      `DELETE FROM hospital_units WHERE id = ?`,
+      [id]
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("delete unit error:", err);
+    res.status(500).json({
+      ok: false,
+      error: "Failed to delete unit",
     });
   }
 });

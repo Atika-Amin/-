@@ -503,13 +503,13 @@ router.patch("/doctor/invites/:id/respond", requireAuth, async (req, res) => {
           updated_at: new Date().toISOString(),
         }
       );
-    } catch {}
+    } catch { }
 
     res.json({ ok: true });
   } catch (e) {
     try {
       await conn.rollback();
-    } catch {}
+    } catch { }
 
     conn.release();
 
@@ -594,16 +594,35 @@ router.get("/doctor/dashboard/summary", async (req, res) => {
 
     const [appts] = await pool.query(
       `SELECT 
-         a.id,
-         a.scheduled_at,
-         a.status,
-         pu.name AS patient_name
-       FROM doctor_appointments a
-       JOIN patient_users pu ON pu.id = a.patient_user_id
-       WHERE a.doctor_id = ?
-         AND a.scheduled_at >= ?
-         AND a.scheduled_at < ?
-       ORDER BY a.scheduled_at ASC`,
+     a.id,
+     a.scheduled_at,
+     a.status,
+     a.appointment_type,
+
+     a.meeting_room,
+     a.meeting_url,
+     a.meeting_started_at,
+
+     pu.name AS patient_name,
+     pu.avatar_url AS patient_avatar,
+
+     a.age,
+     a.gender,
+     a.blood_group,
+     a.phone,
+     a.email,
+     a.symptoms
+
+   FROM doctor_appointments a
+   JOIN patient_users pu ON pu.id = a.patient_user_id
+   LEFT JOIN doctor_prescriptions dp
+     ON dp.appointment_id = a.id
+   WHERE a.doctor_id = ?
+     AND a.scheduled_at >= ?
+     AND a.scheduled_at < ?
+     AND a.status IN ('Accepted', 'Completed')
+     AND dp.id IS NULL
+   ORDER BY a.scheduled_at ASC`,
       [doctor_id, dayStart, dayEnd]
     );
 
@@ -643,11 +662,23 @@ router.patch("/doctor/appointments/:id/status", async (req, res) => {
       return res.status(400).json({ ok: false, error: "Invalid status" });
     }
 
+    let meetingRoom = null;
+    let meetingUrl = null;
+
+    if (status === "Accepted") {
+      meetingRoom = `shashthosohay-${id}-${Date.now()}`;
+      meetingUrl = `https://meet.jit.si/${meetingRoom}`;
+    }
+
     await pool.query(
       `UPDATE doctor_appointments
-       SET status = ?
-       WHERE id = ?`,
-      [status, id]
+   SET 
+     status = ?,
+     meeting_room = COALESCE(meeting_room, ?),
+     meeting_url = COALESCE(meeting_url, ?),
+     updated_at = NOW()
+   WHERE id = ?`,
+      [status, meetingRoom, meetingUrl, id]
     );
 
     res.json({ ok: true });
@@ -967,6 +998,108 @@ router.get("/doctors/recommend", async (req, res) => {
     res.status(500).json({
       ok: false,
       error: "Failed to recommend doctors",
+    });
+  }
+});
+
+// GET /api/doctor/activities/:doctor_id
+router.get("/doctor/activities/:doctor_id", async (req, res) => {
+  try {
+    const doctor_id = Number(req.params.doctor_id || 0);
+
+    if (!doctor_id) {
+      return res.status(400).json({
+        ok: false,
+        error: "doctor_id required",
+      });
+    }
+
+    const [todayAppointments] = await pool.query(
+      `
+      SELECT COUNT(*) AS total
+      FROM doctor_appointments
+      WHERE doctor_id = ?
+        AND DATE(created_at) = CURDATE()
+        AND status IN ('Accepted', 'Completed')
+      `,
+      [doctor_id]
+    );
+
+    const [assignedPatients] = await pool.query(
+      `
+      SELECT
+        hp.id,
+        hp.name,
+        hp.ward,
+        hp.bed_no,
+        hp.created_at
+      FROM hospital_patients hp
+      JOIN hospital_doctor_links hdl
+        ON hdl.hospital_id = hp.hospital_id
+      WHERE hdl.doctor_user_id = ?
+      ORDER BY hp.created_at DESC
+      LIMIT 10
+      `,
+      [doctor_id]
+    );
+
+    const [emergencies] = await pool.query(
+      `
+      SELECT
+        id,
+        created_at
+      FROM doctor_emergencies
+      WHERE doctor_id = ?
+      ORDER BY created_at DESC
+      LIMIT 5
+      `,
+      [doctor_id]
+    );
+
+    const activities = [];
+
+    // appointment summary
+    if ((todayAppointments[0]?.total || 0) > 0) {
+      activities.push({
+        id: `appt-${doctor_id}`,
+        title: `আজ ${todayAppointments[0].total}টি অ্যাপয়েন্টমেন্ট সম্পন্ন করেছেন`,
+        created_at: new Date(),
+      });
+    }
+
+    // admitted/assigned patients
+    assignedPatients.forEach((p) => {
+      activities.push({
+        id: `patient-${p.id}`,
+        title: `${p.name} কে Ward ${p.ward || "--"}, Bed ${p.bed_no || "--"}-এ অ্যাসাইন করা হয়েছে`,
+        created_at: p.created_at,
+      });
+    });
+
+    // emergency cases
+    emergencies.forEach((e) => {
+      activities.push({
+        id: `emergency-${e.id}`,
+        title: "জরুরি রোগী অ্যাটেন্ড করেছেন",
+        created_at: e.created_at,
+      });
+    });
+
+    activities.sort(
+      (a, b) =>
+        new Date(b.created_at) - new Date(a.created_at)
+    );
+
+    res.json({
+      ok: true,
+      data: activities.slice(0, 15),
+    });
+  } catch (e) {
+    console.error(e);
+
+    res.status(500).json({
+      ok: false,
+      error: "Failed to load doctor activities",
     });
   }
 });

@@ -2,7 +2,7 @@
 import { Router } from "express";
 
 // ⬇️ Base points to ROOT, not /api
-const PY_BOT_BASE = process.env.PY_BOT_BASE || "http://127.0.0.1:8001";
+const PY_BOT_BASE = process.env.PY_BOT_BASE || "http://127.0.0.1:8000";
 const router = Router();
 
 let _fetch = globalThis.fetch;
@@ -11,7 +11,7 @@ if (typeof _fetch !== "function") {
   _fetch = nodeFetch;
 }
 
-function fetchWithTimeout(url, opts = {}, ms = 25000) {
+function fetchWithTimeout(url, opts = {}, ms = 10000) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), ms);
   return _fetch(url, { ...opts, signal: ac.signal }).finally(() => clearTimeout(t));
