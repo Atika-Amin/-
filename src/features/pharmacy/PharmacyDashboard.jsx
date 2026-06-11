@@ -1,6 +1,8 @@
 // src/features/pharmacy/PharmacyDashboard.jsx
+// src/features/pharmacy/PharmacyDashboard.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import PharmacyNotificationBell from "./components/PharmacyNotificationBell";
 
 export default function PharmacyDashboard() {
   const navigate = useNavigate();
@@ -172,8 +174,8 @@ export default function PharmacyDashboard() {
       const fd = new FormData();
 
       fd.append("name", editForm.name);
-      fd.append("company_name", editForm.company_name);
-      fd.append("price_per_piece", editForm.price_per_piece);
+      fd.append("company_name", selectedMedicine.company_name || "");
+      fd.append("price_per_piece", selectedMedicine.price_per_piece || "");
       fd.append("stock", editForm.stock);
 
       if (editImage) {
@@ -200,7 +202,10 @@ export default function PharmacyDashboard() {
           item.id === selectedMedicine.id
             ? {
               ...item,
-              ...editForm,
+              name: editForm.name,
+              company_name: selectedMedicine.company_name,
+              price_per_piece: selectedMedicine.price_per_piece,
+              stock: editForm.stock,
               image: data.image || item.image,
             }
             : item
@@ -250,7 +255,7 @@ export default function PharmacyDashboard() {
   const avatarSrc = avatarUrl || "/image/avatar-pharmacy.png";
 
   return (
-    <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen">
+    <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen flex flex-col">
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
         <div className="mx-auto max-w-8xl px-24 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
@@ -263,12 +268,7 @@ export default function PharmacyDashboard() {
           </div>
 
           <div className="flex items-center gap-4">
-            <button
-              onClick={() => navigate("/pharmacy/add-medicine")}
-              className="px-5 py-2 rounded-full bg-white text-[#0B3D56] font-bold hover:bg-[#E6EAEE]"
-            >
-              + মেডিসিন যোগ করুন
-            </button>
+            <PharmacyNotificationBell token={getToken()} />
 
             <button
               onClick={handleLogout}
@@ -343,35 +343,35 @@ export default function PharmacyDashboard() {
           </section>
 
           <section className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-            <div className="bg-white rounded-3xl p-6 shadow-xl ring-1 ring-black/5">
-              <p className="text-[#5B6E7A] text-lg">মোট মেডিসিন</p>
+            <div className="bg-[#CAD3D2] rounded-3xl p-6 shadow-xl ring-1 ring-black/5">
+              <p className="text-[#2C4D5F] text-lg">মোট মেডিসিন</p>
               <h2 className="text-5xl font-extrabold text-[#0E5F85] mt-3">
                 {stats.total_medicines || 0}
               </h2>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 shadow-xl ring-1 ring-black/5">
-              <p className="text-[#5B6E7A] text-lg">কম স্টক</p>
+            <div className="bg-[#CAD3D2] rounded-3xl p-6 shadow-xl ring-1 ring-black/5">
+              <p className="text-[#2C4D5F] text-lg">কম স্টক</p>
               <h2 className="text-5xl font-extrabold text-red-600 mt-3">
                 {stats.low_stock || 0}
               </h2>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 shadow-xl ring-1 ring-black/5">
-              <p className="text-[#5B6E7A] text-lg">প্রেসক্রিপশন রিকোয়েস্ট</p>
-              <h2 className="text-5xl font-extrabold text-green-700 mt-3">
+            <div className="bg-[#CAD3D2] rounded-3xl p-6 shadow-xl ring-1 ring-black/5">
+              <p className="text-[#2C4D5F] text-lg">প্রেসক্রিপশন রিকোয়েস্ট</p>
+              <h2 className="text-5xl font-extrabold text-[#0E5F85] mt-3">
                 {stats.total_requests || 0}
               </h2>
             </div>
           </section>
 
-          <section className="mt-6 bg-white rounded-3xl shadow-xl ring-1 ring-black/5 p-6">
+          <section className="mt-6 bg-[#CAD3D2] rounded-3xl shadow-xl ring-1 ring-black/5 p-6">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h2 className="text-2xl font-bold text-[#0E5F85]">
                   মেডিসিন তালিকা
                 </h2>
-                <p className="text-[#5B6E7A]">
+                <p className="text-[#2C4D5F]">
                   নাম বা কোম্পানি দিয়ে মেডিসিন খুঁজুন
                 </p>
               </div>
@@ -381,7 +381,7 @@ export default function PharmacyDashboard() {
                 placeholder="মেডিসিন সার্চ করুন..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full md:w-96 h-13 rounded-2xl border border-[#C9D7E0] px-5 outline-none focus:ring-2 focus:ring-[#0E5F85]"
+                className="w-full md:w-96 h-13 rounded-2xl border border-[#0E5F85]/30 bg-white px-5 outline-none focus:ring-2 focus:ring-[#0E5F85]"
               />
             </div>
           </section>
@@ -390,45 +390,51 @@ export default function PharmacyDashboard() {
             {filteredMedicines.map((medicine) => (
               <div
                 key={medicine.id}
-                className="bg-white rounded-3xl shadow-xl ring-1 ring-black/5 overflow-hidden"
+                className="group bg-white rounded-3xl shadow-md hover:shadow-2xl transition-all duration-300 overflow-hidden border border-[#0E5F85]/10"
               >
-                <div className="h-52 bg-[#F2F6F8]">
+                {/* IMAGE SECTION */}
+                <div className="relative h-56 bg-gradient-to-b from-gray-50 to-gray-100 overflow-hidden">
                   <img
                     src={medicine.image || "/image/medicine-placeholder.png"}
                     alt={medicine.name}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain p-4 group-hover:scale-105 transition-transform duration-300"
                   />
+
+                  {/* STOCK BADGE (TOP RIGHT) */}
+                  <div
+                    className={`absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-bold shadow-md ${Number(medicine.stock || 0) <= 10
+                        ? "bg-red-100 text-red-700"
+                        : "bg-green-100 text-green-700"
+                      }`}
+                  >
+                    Stock: {medicine.stock}
+                  </div>
                 </div>
 
-                <div className="p-5">
-                  <div className="flex items-start justify-between gap-3">
+                {/* CONTENT */}
+                <div className="p-5 space-y-3">
+                  <div>
+                    <h3 className="text-xl font-bold text-[#0B3D56] leading-snug">
+                      {medicine.name}
+                    </h3>
+
+                    <p className="text-sm text-gray-500 mt-1">
+                      {medicine.company_name}
+                    </p>
+                  </div>
+
+                  {/* PRICE ROW */}
+                  <div className="flex items-end justify-between pt-2">
                     <div>
-                      <h3 className="text-2xl font-bold text-[#0E5F85]">
-                        {medicine.name}
-                      </h3>
-                      <p className="text-[#5B6E7A] mt-1">
-                        {medicine.company_name}
+                      <p className="text-xs text-gray-400">Price per piece</p>
+                      <p className="text-2xl font-extrabold text-[#0E5F85]">
+                        ৳ {medicine.price_per_piece}
                       </p>
                     </div>
 
-                    <span
-                      className={`px-3 py-1 rounded-full text-sm font-bold ${Number(medicine.stock || 0) <= 10
-                        ? "bg-red-100 text-red-700"
-                        : "bg-green-100 text-green-700"
-                        }`}
-                    >
-                      Stock: {medicine.stock}
-                    </span>
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between">
-                    <p className="text-3xl font-extrabold text-green-700">
-                      ৳ {medicine.price_per_piece}
-                    </p>
-
                     <button
                       onClick={() => openMedicineEditor(medicine)}
-                      className="px-4 py-2 rounded-xl bg-[#0B3D56] text-white hover:bg-[#082e41]"
+                      className="px-4 py-2 rounded-xl bg-[#0E5F85] text-white text-sm font-semibold hover:bg-[#0B3D56] transition"
                     >
                       বিস্তারিত
                     </button>
@@ -438,11 +444,11 @@ export default function PharmacyDashboard() {
             ))}
 
             {filteredMedicines.length === 0 && (
-              <div className="md:col-span-2 lg:col-span-3 bg-white rounded-3xl p-10 shadow-xl text-center">
+              <div className="md:col-span-2 lg:col-span-3 bg-[#CAD3D2] rounded-3xl p-10 shadow-xl text-center">
                 <h3 className="text-2xl font-bold text-[#0E5F85]">
                   কোনো মেডিসিন পাওয়া যায়নি
                 </h3>
-                <p className="text-[#5B6E7A] mt-2">
+                <p className="text-[#2C4D5F] mt-2">
                   প্রথমে আপনার ফার্মেসির মেডিসিন যোগ করুন।
                 </p>
               </div>
@@ -451,10 +457,16 @@ export default function PharmacyDashboard() {
         </div>
       </div>
 
+      <footer className="bg-[#0B3D56] text-white py-4 text-center">
+        <p className="text-sm font-medium">
+          © ২০২৬ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত চিকিৎসকের পরামর্শ নিন।
+        </p>
+      </footer>
+
       {selectedMedicine && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-4">
-          <div className="bg-[#CAD3D2] rounded-3xl shadow-2xl max-w-3xl w-full overflow-hidden">
-            <div className="bg-[#0E5F85] text-white px-6 py-5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center px-4">
+          <div className="bg-[#CAD3D2] rounded-[28px] shadow-2xl max-w-3xl w-full overflow-hidden ring-1 ring-white/50">
+            <div className="bg-gradient-to-r from-[#0E5F85] to-[#0B3D56] text-white px-6 py-5 flex items-center justify-between">
               <h2 className="text-3xl font-extrabold">
                 মেডিসিন এডিট করুন
               </h2>
@@ -469,13 +481,12 @@ export default function PharmacyDashboard() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6">
-              <div className="bg-white rounded-3xl overflow-hidden border border-[#0E5F85] p-4">
+              <div className="bg-white rounded-3xl overflow-hidden border border-[#0E5F85]/30 p-4 shadow-md">
                 <img
                   src={editPreview || "/image/medicine-placeholder.png"}
                   alt={selectedMedicine.name}
                   className="w-full h-80 object-cover rounded-2xl"
                 />
-
 
                 <div className="mt-4">
                   <label className="block text-[#0E5F85] font-bold mb-3 pl-1">
@@ -510,7 +521,7 @@ export default function PharmacyDashboard() {
                     name="name"
                     value={editForm.name}
                     onChange={onEditChange}
-                    className="w-full h-14 rounded-2xl border border-[#0E5F85] bg-white px-5 outline-none"
+                    className="w-full h-14 rounded-2xl border border-[#0E5F85]/40 bg-white px-5 outline-none focus:ring-2 focus:ring-[#0E5F85]"
                   />
                 </div>
 
@@ -521,8 +532,8 @@ export default function PharmacyDashboard() {
                   <input
                     name="company_name"
                     value={editForm.company_name}
-                    onChange={onEditChange}
-                    className="w-full h-14 rounded-2xl border border-[#0E5F85] bg-white px-5 outline-none"
+                    readOnly
+                    className="w-full h-14 rounded-2xl border border-[#0E5F85]/25 bg-[#E8EEF0] px-5 outline-none text-[#2C4D5F] cursor-not-allowed"
                   />
                 </div>
 
@@ -534,8 +545,8 @@ export default function PharmacyDashboard() {
                     name="price_per_piece"
                     type="number"
                     value={editForm.price_per_piece}
-                    onChange={onEditChange}
-                    className="w-full h-14 rounded-2xl border border-[#0E5F85] bg-white px-5 outline-none"
+                    readOnly
+                    className="w-full h-14 rounded-2xl border border-[#0E5F85]/25 bg-[#E8EEF0] px-5 outline-none text-[#2C4D5F] cursor-not-allowed"
                   />
                 </div>
 
@@ -548,7 +559,7 @@ export default function PharmacyDashboard() {
                     type="number"
                     value={editForm.stock}
                     onChange={onEditChange}
-                    className="w-full h-14 rounded-2xl border border-[#0E5F85] bg-white px-5 outline-none"
+                    className="w-full h-14 rounded-2xl border border-[#0E5F85]/40 bg-white px-5 outline-none focus:ring-2 focus:ring-[#0E5F85]"
                   />
                 </div>
 

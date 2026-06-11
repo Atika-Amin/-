@@ -94,13 +94,15 @@ export default function PharmacyMedicineList() {
 
           <div className="flex items-center gap-4">
             <button
-              onClick={() => navigate("/pharmacy/add-medicine")}
-              className="px-5 py-2 rounded-full bg-white text-[#0B3D56] font-bold hover:bg-[#E6EAEE]"
+              onClick={() => navigate(-1)}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20"
             >
-              + মেডিসিন যোগ করুন
+              ← ফিরে যান
             </button>
 
-            <button
+
+
+            {/* <button
               onClick={handleLogout}
               className="p-2 rounded-full hover:bg-white/10"
               aria-label="লগ আউট"
@@ -120,7 +122,7 @@ export default function PharmacyMedicineList() {
                 <polyline points="16 17 21 12 16 7" />
                 <line x1="21" y1="12" x2="9" y2="12" />
               </svg>
-            </button>
+            </button> */}
           </div>
         </div>
       </header>
@@ -136,18 +138,23 @@ export default function PharmacyMedicineList() {
             </p>
 
             <div className="mt-6 flex flex-wrap justify-center gap-10">
-              <button
+              {/* <button
                 onClick={() => navigate("/pharmacy/dashboard")}
                 className="px-10 py-4 text-lg rounded-2xl bg-[#0B3D56] hover:bg-[#082e41] shadow-md"
               >
                 ড্যাশবোর্ড
-              </button>
+              </button> */}
 
               <button
+
                 onClick={() => navigate("/pharmacy/add-medicine")}
-                className="px-10 py-4 text-lg rounded-2xl bg-white text-[#0B3D56] hover:bg-[#E6EAEE] shadow-md font-bold"
+
+                className="px-10 py-4 text-lg rounded-2xl bg-[#0B3D56] hover:bg-[#082e41] shadow-md"
+
               >
+
                 মেডিসিন যোগ করুন
+
               </button>
             </div>
           </section>
@@ -189,47 +196,54 @@ export default function PharmacyMedicineList() {
                 {filteredMedicines.map((medicine) => (
                   <div
                     key={medicine.id}
-                    className="bg-[#CAD3D2] rounded-3xl p-5 shadow ring-1 ring-black/5"
+                    className="bg-white rounded-3xl shadow-md hover:shadow-xl transition-all duration-300 overflow-hidden border border-[#0E5F85]/10"
                   >
-                    <div className="bg-white rounded-3xl overflow-hidden border border-[#0E5F85]">
+                    {/* IMAGE SECTION */}
+                    <div className="relative h-56 bg-gradient-to-b from-gray-50 to-gray-100">
                       <img
                         src={medicine.image || "/image/medicine-placeholder.png"}
                         alt={medicine.name}
-                        className="w-full h-52 object-cover"
+                        className="w-full h-full object-contain p-4 transition-transform duration-300 hover:scale-105"
                       />
+
+                      {/* STOCK BADGE */}
+                      <div
+                        className={`absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-bold shadow ${Number(medicine.stock || 0) <= 10
+                            ? "bg-red-100 text-red-700"
+                            : "bg-green-100 text-green-700"
+                          }`}
+                      >
+                        {Number(medicine.stock || 0) <= 10 ? "Low Stock" : "Available"}
+                      </div>
                     </div>
 
-                    <div className="mt-4 bg-white rounded-3xl p-4 border border-[#0E5F85]">
-                      <div className="flex items-start justify-between gap-3">
+                    {/* CONTENT */}
+                    <div className="p-5 space-y-3">
+                      <div>
+                        <h3 className="text-xl font-bold text-[#0E5F85] leading-snug">
+                          {medicine.name}
+                        </h3>
+
+                        <p className="text-sm text-gray-500 mt-1">
+                          {medicine.company_name}
+                        </p>
+                      </div>
+
+                      {/* PRICE + STOCK */}
+                      <div className="flex items-end justify-between pt-2">
                         <div>
-                          <h3 className="text-2xl font-extrabold text-[#0E5F85]">
-                            {medicine.name}
-                          </h3>
-                          <p className="text-[#2C4D5F] mt-1">
-                            {medicine.company_name}
+                          <p className="text-xs text-gray-400">Price per piece</p>
+                          <p className="text-2xl font-extrabold text-green-700">
+                            ৳ {medicine.price_per_piece}
                           </p>
                         </div>
 
-                        <span
-                          className={`px-3 py-1 rounded-full text-sm font-bold ${Number(medicine.stock || 0) <= 10
-                              ? "bg-red-100 text-red-700"
-                              : "bg-green-100 text-green-700"
-                            }`}
-                        >
-                          {Number(medicine.stock || 0) <= 10
-                            ? "Low Stock"
-                            : "Available"}
-                        </span>
-                      </div>
-
-                      <div className="mt-5 flex items-center justify-between">
-                        <p className="text-3xl font-extrabold text-green-700">
-                          ৳ {medicine.price_per_piece}
-                        </p>
-
-                        <p className="text-[#2C4D5F] font-semibold">
-                          Stock: {medicine.stock}
-                        </p>
+                        <div className="text-right">
+                          <p className="text-xs text-gray-400">Stock</p>
+                          <p className="text-lg font-semibold text-[#2C4D5F]">
+                            {medicine.stock}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   </div>
