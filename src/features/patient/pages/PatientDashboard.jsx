@@ -29,6 +29,7 @@ export default function PatientDashboard() {
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [directions, setDirections] = useState(null);
   const [hoverTimeout, setHoverTimeout] = useState(null);
+  const [fileBarFile, setFileBarFile] = useState(null);
 
   const [avatarUrl, setAvatarUrl] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -358,6 +359,30 @@ export default function PatientDashboard() {
     });
   }, [doctorSearch, doctors]);
 
+  const openEmergency = async () => {
+    try {
+      const token = getToken();
+
+      const res = await fetch("/api/patient/emergencies/active/current", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await res.json();
+
+      if (data?.emergency?.id) {
+        navigate(`/patient/emergencies/${data.emergency.id}`);
+        return;
+      }
+
+      navigate("/patient/emergencies");
+    } catch (e) {
+      console.error(e);
+      navigate("/patient/emergencies");
+    }
+  };
+
   return (
     <div className="font-sans text-gray-800 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4]">
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white border-b border-white/20 shadow-md">
@@ -375,7 +400,16 @@ export default function PatientDashboard() {
             <div className="relative">
               <button
                 onClick={() => {
-                  setNotificationOpen((prev) => !prev);
+                  setNotificationOpen((prev) => {
+                    const next = !prev;
+
+                    if (next) {
+                      setNotifications(0);
+                    }
+
+                    return next;
+                  });
+
                   loadNotifications();
                 }}
                 className="relative p-2 rounded-full hover:bg-white/10"
@@ -516,7 +550,7 @@ export default function PatientDashboard() {
               </button>
 
               <button
-                onClick={() => navigate("/patient/emergencies")}
+                onClick={openEmergency}
                 className="px-10 py-4 text-lg rounded-2xl bg-[#E0312D] hover:bg-[#c02825] shadow-md"
               >
                 জরুরি সাহায্যতা
@@ -750,15 +784,7 @@ export default function PatientDashboard() {
                 ডাক্তার খুঁজুন
               </h3>
 
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-[#2C4D5F]">ম্যাপ</span>
-                <button
-                  onClick={() => navigate("/doctors/map")}
-                  className="px-3 py-1 rounded-full bg-[#EBEFF2] hover:bg-[#E1E7EC]"
-                >
-                  যান
-                </button>
-              </div>
+              <div className="flex items-center gap-2"></div>
             </div>
 
             <div className="mt-3 flex gap-2">
@@ -828,19 +854,53 @@ export default function PatientDashboard() {
                 প্রেসক্রিপশন ও ওষুধ
               </h3>
 
-              <button className="text-sm px-3 py-1 rounded-full bg-[#EBEFF2] hover:bg-[#E1E7EC]">
+              <button
+                className="text-sm px-3 py-1 rounded-full bg-[#EBEFF2] hover:bg-[#E1E7EC]"
+                onClick={() => navigate("/patient/prescription-chat")}
+              >
                 ইতিহাস
               </button>
             </div>
 
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="sm:col-span-2 border-2 border-dashed rounded-2xl p-4 text-sm text-center cursor-pointer hover:bg-[#F8FAFB]">
-                <input type="file" className="hidden" />
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+
+                    setFileBarFile(file);
+
+                    // Add a temporary entry to the prescriptions array
+                    setPrescriptions((prev) => [
+                      {
+                        id: `temp-${Date.now()}`, // temporary unique ID
+                        medicine_name: file.name,
+                        doctor_name: "আপলোড করা ফাইল",
+                        status: "অপেক্ষা করছে",
+                      },
+                      ...prev,
+                    ]);
+                  }}
+                />
                 <div className="font-medium">প্রেসক্রিপশন আপলোড করুন</div>
-                <div className="text-[#2C4D5F]">ছবি / PDF</div>
+                <div className="text-[#2C4D5F]">
+                  {fileBarFile ? fileBarFile.name : "ছবি / PDF"}
+                </div>
               </label>
 
-              <button className="px-4 py-2 rounded-xl bg-[#0B3D56] text-white hover:bg-[#082e41]">
+              <button
+                onClick={() => {
+                  if (!fileBarFile) return alert("প্রথমে ফাইল আপলোড করুন।");
+                  navigate("/patient/prescription-chat", {
+                    state: { file: fileBarFile },
+                  });
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0B3D56] text-white hover:bg-[#082e41]"
+              >
                 দাম তুলনা
               </button>
             </div>
@@ -946,7 +1006,7 @@ export default function PatientDashboard() {
       </footer>
 
       <button
-        onClick={() => navigate("/patient/emergencies")}
+        onClick={openEmergency}
         className="fixed bottom-6 right-6 shadow-xl rounded-full px-5 py-3 bg-[#E0312D] text-white font-semibold hover:bg-[#c02825]"
         aria-label="জরুরি সাহায্য"
       >
