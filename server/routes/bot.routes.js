@@ -2,7 +2,7 @@
 import { Router } from "express";
 
 // ⬇️ Base points to ROOT, not /api
-const PY_BOT_BASE = process.env.PY_BOT_BASE || "http://127.0.0.1:8000";
+const PY_BOT_BASE = process.env.PY_BOT_BASE || "http://127.0.0.1:8001";
 const router = Router();
 
 let _fetch = globalThis.fetch;
@@ -14,7 +14,9 @@ if (typeof _fetch !== "function") {
 function fetchWithTimeout(url, opts = {}, ms = 10000) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), ms);
-  return _fetch(url, { ...opts, signal: ac.signal }).finally(() => clearTimeout(t));
+  return _fetch(url, { ...opts, signal: ac.signal }).finally(() =>
+    clearTimeout(t),
+  );
 }
 
 router.get("/bot", async (_req, res) => {
@@ -25,7 +27,9 @@ router.get("/bot", async (_req, res) => {
     res.json(data);
   } catch (e) {
     console.error("[/api/bot] upstream error:", e);
-    res.status(502).json({ error: "Python bot unreachable", detail: String(e) });
+    res
+      .status(502)
+      .json({ error: "Python bot unreachable", detail: String(e) });
   }
 });
 
@@ -46,19 +50,25 @@ router.post("/chat", async (req, res) => {
     res.json(data);
   } catch (e) {
     console.error("[/api/chat] upstream error:", e);
-    res.status(502).json({ error: "Python bot unreachable", detail: String(e) });
+    res
+      .status(502)
+      .json({ error: "Python bot unreachable", detail: String(e) });
   }
 });
 
 router.post("/reset", async (_req, res) => {
   try {
     // FastAPI has POST "/reset"
-    const r = await fetchWithTimeout(`${PY_BOT_BASE}/reset`, { method: "POST" });
+    const r = await fetchWithTimeout(`${PY_BOT_BASE}/reset`, {
+      method: "POST",
+    });
     const data = await r.json();
     res.json(data);
   } catch (e) {
     console.error("[/api/reset] upstream error:", e);
-    res.status(502).json({ error: "Python bot unreachable", detail: String(e) });
+    res
+      .status(502)
+      .json({ error: "Python bot unreachable", detail: String(e) });
   }
 });
 

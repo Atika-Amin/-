@@ -188,14 +188,13 @@ const longitude = b.longitude || null;
 });
 
 
-
-
 // Register: Pharmacist
 router.post("/pharmacist/register", async (req, res) => {
   const parsed = pharmacistReg.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten() });
+  }
 
-  // Accept optional incharge_name (not stored — DB doesn't have this column)
   let {
     name,
     phone,
@@ -203,31 +202,62 @@ router.post("/pharmacist/register", async (req, res) => {
     address,
     license_no,
     password,
-    incharge_name, // optional, ignored for DB insert
+    incharge_name,
+    google_place_id = null,
+    formatted_address = null,
+    latitude = null,
+    longitude = null,
   } = parsed.data;
 
-  // Normalize
+  // Normalize strings
   name = String(name).trim();
   phone = String(phone).trim();
   email = String(email).trim().toLowerCase();
   address = String(address).trim();
   license_no = String(license_no).trim();
+  incharge_name = incharge_name ? String(incharge_name).trim() : null;
 
+  
   try {
-    const [exists] = await pool.query(byEmailOrPhone("pharmacist_users"), [email, phone]);
-    if (exists.length) return res.status(409).json({ error: "Email or phone already exists" });
+    // Check for existing email or phone
+    const [exists] = await pool.query(
+      byEmailOrPhone("pharmacist_users"),
+      [email, phone]
+    );
+    if (exists.length) {
+      return res.status(409).json({ error: "Email or phone already exists" });
+    }
 
+    // Check license number uniqueness
     const [licExists] = await pool.query(
       `SELECT id FROM pharmacist_users WHERE license_no = ? LIMIT 1`,
       [license_no]
     );
-    if (licExists.length) return res.status(409).json({ error: "License already exists" });
+    if (licExists.length) {
+      return res.status(409).json({ error: "License already exists" });
+    }
 
+    // Hash the password
     const hash = await bcrypt.hash(password, 10);
+
+    // Insert pharmacist with location fields
     await pool.query(
-      `INSERT INTO pharmacist_users (name, phone, email, address, license_no, password_hash)
-       VALUES (?,?,?,?,?,?)`,
-      [name, phone, email, address, license_no, hash]
+      `INSERT INTO pharmacist_users 
+       (name, phone, email, address, incharge_name, license_no, google_place_id, formatted_address, latitude, longitude, password_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        name,
+        phone,
+        email,
+        address,
+        incharge_name,
+        license_no,
+        google_place_id,
+        formatted_address,
+        latitude,
+        longitude,
+        hash,
+      ]
     );
 
     res.status(201).json({ message: "Pharmacist registered" });
@@ -236,8 +266,6 @@ router.post("/pharmacist/register", async (req, res) => {
     res.status(500).json({ error: "Server error" });
   }
 });
-
-
 // Login
 router.post("/auth/login", async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
