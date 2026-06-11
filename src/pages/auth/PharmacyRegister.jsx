@@ -1,11 +1,27 @@
 // src/PharmacyRegister.jsx
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { useLoadScript, Autocomplete } from "@react-google-maps/api";
 
 const API = import.meta.env.VITE_API_URL || ""; // e.g. "http://localhost:4000"
+const LIBRARIES = ["places"]; // Keep static to avoid performance warnings
 
 export default function PharmacyRegister() {
   const navigate = useNavigate();
+
+  const { isLoaded } = useLoadScript({
+    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
+    libraries: LIBRARIES,
+  });
+
+  const [autocomplete, setAutocomplete] = useState(null);
+
+  const [placeData, setPlaceData] = useState({
+    google_place_id: "",
+    formatted_address: "",
+    latitude: "",
+    longitude: "",
+  });
 
   const [form, setForm] = useState({
     name: "",
@@ -16,8 +32,9 @@ export default function PharmacyRegister() {
     password: "",
     confirm_password: "",
   });
-  // UI-only (not posted) to match the mock
-  const [extra, setExtra] = useState({ incharge: "" });
+
+  // UI-only field to match mock
+  const [extra, setExtra] = useState({ incharge_name: "" });
 
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -35,6 +52,7 @@ export default function PharmacyRegister() {
     const { name, value } = e.target;
     setForm((s) => ({ ...s, [name]: value }));
   };
+
   const onExtraChange = (e) => {
     const { name, value } = e.target;
     setExtra((s) => ({ ...s, [name]: value }));
@@ -63,10 +81,19 @@ export default function PharmacyRegister() {
 
     setLoading(true);
     try {
+      const payload = {
+        ...form,
+        incharge_name: extra.incharge_name,
+        google_place_id: placeData.google_place_id || null,
+        formatted_address: placeData.formatted_address || null,
+        latitude: placeData.latitude || null,
+        longitude: placeData.longitude || null,
+      };
+
       const res = await fetch(`${API}/api/pharmacist/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
 
       const txt = await res.text();
@@ -91,7 +118,6 @@ export default function PharmacyRegister() {
       className="h-screen w-screen flex justify-center items-center bg-cover bg-center relative"
       style={{ backgroundImage: "url('/image/PharmacyRG.jpg')" }}
     >
-      {/* Blur layer */}
       <div className="absolute inset-0 backdrop-blur-sm"></div>
 
       <form
@@ -102,7 +128,6 @@ export default function PharmacyRegister() {
           আপনার ফার্মেসির তথ্য দিয়ে রেজিস্ট্রেশন করুন
         </h1>
 
-        {/* Two-column layout to match the mock */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left">
           {/* Left column */}
           <div className="space-y-3">
@@ -190,22 +215,20 @@ export default function PharmacyRegister() {
                 onChange={onChange}
                 required
                 maxLength={20}
-                pattern="[0-9+\-()\\s]{6,}"
                 disabled={loading}
                 className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
               />
             </div>
 
-            {/* UI-only to match the mock */}
             <div>
               <label className="block text-[#155C7F] font-semibold mb-1">
                 ফার্মেসি ইনচার্জ (নাম) :
               </label>
               <input
-                name="incharge"
+                name="incharge_name"
                 type="text"
                 placeholder="ফার্মেসি ইনচার্জের নাম লিখুন"
-                value={extra.incharge}
+                value={extra.incharge_name}
                 onChange={onExtraChange}
                 disabled={loading}
                 className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
@@ -214,19 +237,51 @@ export default function PharmacyRegister() {
 
             <div>
               <label className="block text-[#155C7F] font-semibold mb-1">
-                বর্তমান ঠিকানা :
+                ঠিকানা :
               </label>
-              <input
-                name="address"
-                type="text"
-                placeholder="ফার্মেসির বর্তমান ঠিকানা লিখুন"
-                value={form.address}
-                onChange={onChange}
-                required
-                maxLength={255}
-                disabled={loading}
-                className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
-              />
+              {isLoaded ? (
+                <Autocomplete
+                  onLoad={(auto) => setAutocomplete(auto)}
+                  onPlaceChanged={() => {
+                    const place = autocomplete?.getPlace();
+                    if (!place?.geometry?.location) return;
+                    const lat = place.geometry.location.lat();
+                    const lng = place.geometry.location.lng();
+
+                    setForm((s) => ({
+                      ...s,
+                      address: place.formatted_address || place.name || "",
+                    }));
+
+                    setPlaceData({
+                      google_place_id: place.place_id || "",
+                      formatted_address: place.formatted_address || "",
+                      latitude: lat,
+                      longitude: lng,
+                    });
+                  }}
+                >
+                  <input
+                    name="address"
+                    type="text"
+                    placeholder="ঠিকানা লিখুন"
+                    value={form.address}
+                    onChange={onChange}
+                    required
+                    disabled={loading}
+                    autoComplete="street-address"
+                    className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl focus:outline-none focus:ring-2 focus:ring-[#1D3E56]"
+                  />
+                </Autocomplete>
+              ) : (
+                <input
+                  name="address"
+                  type="text"
+                  placeholder="Loading Google Maps..."
+                  disabled
+                  className="w-full h-14 text-lg bg-[#F7F7F7] p-5 rounded-lg shadow-xl"
+                />
+              )}
             </div>
 
             <div>
