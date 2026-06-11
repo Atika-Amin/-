@@ -26,6 +26,7 @@ export default function DoctorDashboard() {
   const [displayName, setDisplayName] = useState("");
   const [profile, setProfile] = useState(null);
 
+
   const [summary, setSummary] = useState({
     todays_patients: 0,
     pending_reports: 0,
@@ -41,6 +42,7 @@ export default function DoctorDashboard() {
   const [assignedHospitals, setAssignedHospitals] = useState([]);
   const [onlineList, setOnlineList] = useState([]);
   const [reviews, setReviews] = useState([]);
+  const [selectedPatient, setSelectedPatient] = useState(null);
 
   useEffect(() => {
     if (!token || !DOCTOR_ID) navigate("/login", { replace: true });
@@ -92,16 +94,6 @@ export default function DoctorDashboard() {
 
       if (ahj.ok) {
         setAssignedHospitals(ahj.data || []);
-      }
-
-      const oc = await fetch(
-        `${API}/api/doctor/online-consultations?doctor_id=${DOCTOR_ID}`,
-        { headers },
-      );
-      const ocj = await oc.json();
-
-      if (ocj.ok) {
-        setOnlineList(ocj.data || []);
       }
 
       const rv = await fetch(
@@ -175,12 +167,32 @@ export default function DoctorDashboard() {
   };
 
   const apptPageSize = 4;
+  const getApptType = (a) =>
+    String(
+      a.appointment_type ||
+      a.consultation_type ||
+      a.type ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+
+  const offlineTodayAppts = todayAppts.filter((a) => {
+    const type = getApptType(a);
+    return type !== "online" && type !== "video" && type !== "online consultation";
+  });
+
+  const onlineTodayAppts = todayAppts.filter((a) => {
+    const type = getApptType(a);
+    return type === "online" || type === "video" || type === "online consultation";
+  });
+
   const apptTotalPages = Math.max(
     1,
-    Math.ceil(todayAppts.length / apptPageSize),
+    Math.ceil(offlineTodayAppts.length / apptPageSize),
   );
 
-  const visibleAppts = todayAppts.slice(
+  const visibleAppts = offlineTodayAppts.slice(
     apptPage * apptPageSize,
     apptPage * apptPageSize + apptPageSize,
   );
@@ -196,14 +208,45 @@ export default function DoctorDashboard() {
   const avgReviewRating =
     reviews.length > 0
       ? (
-          reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
-          reviews.length
-        ).toFixed(1)
+        reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
+        reviews.length
+      ).toFixed(1)
       : "0.0";
+
+
+  const completeAppointment = async (appointmentId) => {
+    try {
+      const r = await fetch(
+        `${API}/api/doctor/appointments/${appointmentId}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            status: "Completed",
+          }),
+        }
+      );
+
+      const j = await r.json();
+
+      if (!j?.ok) {
+        alert(j?.error || "স্ট্যাটাস আপডেট করা যায়নি");
+        return;
+      }
+
+      loadDashboard();
+    } catch (e) {
+      console.error(e);
+      alert("স্ট্যাটাস আপডেট করা যায়নি");
+    }
+  };
 
   return (
     <div className="font-sans text-[#0E5F85] bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] min-h-screen overflow-x-hidden">
-      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
+      <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-r from-[#1878A9] via-[#306C8E] via-[#005076] to-[#6B92A4] text-white">
         <div className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
             <img
@@ -216,7 +259,9 @@ export default function DoctorDashboard() {
 
           <div className="flex items-center gap-4">
             {DOCTOR_ID && token && (
-              <DoctorInvitesBell doctorId={DOCTOR_ID} token={token} />
+              <div className="translate-y-[4px]">
+                <DoctorInvitesBell doctorId={DOCTOR_ID} token={token} />
+              </div>
             )}
 
             <button
@@ -244,7 +289,7 @@ export default function DoctorDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 py-6">
+      <main className="mx-auto max-w-8xl px-6 md:px-10 lg:px-16 pt-24 pb-6">
         <section className="bg-[#D9E2E6]/80 rounded-[28px] p-6 md:p-8">
           <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.85fr] gap-6">
             <div className="bg-[#0E5F85] text-white rounded-[24px] p-5 md:p-6 shadow-lg">
@@ -296,8 +341,8 @@ export default function DoctorDashboard() {
                   • শীর্ষ রোগনির্ণয়:{" "}
                   {summary.top_diagnoses?.length
                     ? summary.top_diagnoses
-                        .map((d) => `${d.diagnosis} (${d.percent}%)`)
-                        .join(", ")
+                      .map((d) => `${d.diagnosis} (${d.percent}%)`)
+                      .join(", ")
                     : "—"}
                 </li>
               </ul>
@@ -308,7 +353,7 @@ export default function DoctorDashboard() {
         <section className="mt-8 grid grid-cols-1 md:grid-cols-4 gap-6">
           <KpiCard title="আজকের রোগী" value={summary.todays_patients} />
           <KpiCard title="আজকের জরুরি কেস" value={summary.emergencies_week} />
-          <KpiCard title="অনলাইন কনসালটেশন" value={onlineList.length} />
+          <KpiCard title="অনলাইন কনসালটেশন" value={onlineTodayAppts.length} />
           <KpiCard title="আপনার রেটিং" value={`${avgReviewRating}/5`} />
         </section>
 
@@ -373,12 +418,12 @@ export default function DoctorDashboard() {
               আজকের অ্যাপয়েন্টমেন্ট
             </h3>
 
-            <button className="absolute right-0 px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
+            {/* <button className="absolute right-0 px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
               আরও দেখুন
-            </button>
+            </button> */}
           </div>
 
-          {todayAppts.length === 0 ? (
+          {offlineTodayAppts.length === 0 ? (
             <div className="p-6 rounded-2xl bg-white/80 text-center font-semibold text-[#0E5F85]">
               আজ কোনো অ্যাপয়েন্টমেন্ট নেই
             </div>
@@ -396,9 +441,9 @@ export default function DoctorDashboard() {
                 {visibleAppts.map((a) => {
                   const time = a.scheduled_at
                     ? new Date(a.scheduled_at).toLocaleTimeString([], {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })
                     : "—";
 
                   return (
@@ -407,9 +452,13 @@ export default function DoctorDashboard() {
                       className="bg-white rounded-[18px] p-3 shadow-md flex gap-3 items-center min-h-[130px]"
                     >
                       <img
-                        src={a.patient_avatar || "/image/avatar-patient.png"}
+                        src={
+                          a.patient_avatar
+                            ? `http://localhost:4000${a.patient_avatar}`
+                            : "/image/avatar-patient.png"
+                        }
                         alt=""
-                        className="w-24 h-24 rounded-[14px] object-cover bg-gray-100"
+                        className="w-24 h-24 rounded-2xl object-cover"
                       />
 
                       <div className="flex-1 text-[#0E5F85] min-w-0">
@@ -433,7 +482,10 @@ export default function DoctorDashboard() {
                         </p>
 
                         <div className="mt-2 flex gap-2 flex-wrap">
-                          <button className="px-3 py-1 rounded-lg bg-[#0E5F85] text-white text-sm font-bold">
+                          <button
+                            onClick={() => setSelectedPatient(a)}
+                            className="px-3 py-1 rounded-lg bg-[#0E5F85] text-white text-sm font-bold"
+                          >
                             বিস্তারিত
                           </button>
 
@@ -455,12 +507,26 @@ export default function DoctorDashboard() {
                             </>
                           )}
 
-                          {a.status === "Accepted" && (
+                          {a.status === "Completed" ? (
                             <button
-                              onClick={() => setStatus(a.id, "Completed")}
-                              className="px-3 py-1 rounded-lg bg-blue-700 text-white text-sm font-bold"
+                              onClick={() =>
+                                navigate("/doctor/create-prescription", {
+                                  state: {
+                                    appointment: a,
+                                    doctorId: DOCTOR_ID,
+                                  },
+                                })
+                              }
+                              className="px-3 py-1 rounded-lg bg-[#0E5F85] text-white text-sm font-bold hover:bg-[#0C5071] transition"
                             >
-                              সম্পন্ন
+                              প্রেসক্রিপশন দিন
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => completeAppointment(a.id)}
+                              className="px-3 py-1 rounded-lg bg-[#0E5F85] hover:bg-[#0C5071] text-white text-sm font-bold transition"
+                            >
+                              সম্পন্ন করুন
                             </button>
                           )}
                         </div>
@@ -482,9 +548,8 @@ export default function DoctorDashboard() {
                 {Array.from({ length: apptTotalPages }).map((_, i) => (
                   <span
                     key={i}
-                    className={`w-2 h-2 rounded-full ${
-                      i === apptPage ? "bg-[#0E5F85]" : "bg-white"
-                    }`}
+                    className={`w-2 h-2 rounded-full ${i === apptPage ? "bg-[#0E5F85]" : "bg-white"
+                      }`}
                   />
                 ))}
               </div>
@@ -498,23 +563,23 @@ export default function DoctorDashboard() {
               <h3 className="text-3xl font-extrabold text-[#0E5F85]">
                 অনলাইন কনসালটেশন
               </h3>
-              <button className="px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
+              {/* <button className="px-6 py-2 rounded-xl bg-[#0E5F85] text-white font-semibold">
                 আরও দেখুন
-              </button>
+              </button> */}
             </div>
 
-            <div className="space-y-3">
-              {onlineList.length === 0 ? (
+            <div className="space-y-3 max-h-[320px] overflow-y-auto pr-2">
+              {onlineTodayAppts.length === 0 ? (
                 <div className="p-4 rounded-2xl bg-white text-[#0E5F85] text-center font-bold">
                   কোনো অনলাইন কনসালটেশন নেই
                 </div>
               ) : (
-                onlineList.map((c) => {
+                onlineTodayAppts.map((c) => {
                   const time = c.scheduled_at
                     ? new Date(c.scheduled_at).toLocaleTimeString([], {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })
                     : "—";
 
                   return (
@@ -532,7 +597,9 @@ export default function DoctorDashboard() {
                         <div className="font-extrabold text-xl">
                           {c.patient_name || "রোগী"}
                         </div>
+
                         <div className="font-bold">সময় : {time}</div>
+
                         <div className="font-bold">
                           স্ট্যাটাস :{" "}
                           {c.status === "Pending"
@@ -548,11 +615,47 @@ export default function DoctorDashboard() {
                       </div>
 
                       <div className="flex flex-col gap-2">
-                        <button className="bg-[#0E5F85] text-white px-5 py-1 rounded-lg font-bold">
-                          🎥 শুরু করুন
-                        </button>
-                        <button className="bg-[#0E5F85] text-white px-5 py-1 rounded-lg font-bold">
-                          রিপোর্ট দেখুন
+
+                        {c.status === "Accepted" && c.meeting_room && (
+                          <>
+                            <button
+                              onClick={() =>
+                                window.open(`https://meet.jit.si/${c.meeting_room}`, "_blank")
+                              }
+                              className="bg-green-700 hover:bg-green-800 text-white px-5 py-1 rounded-lg font-bold transition"
+                            >
+                              🎥 শুরু করুন
+                            </button>
+
+                            <button
+                              onClick={() => completeAppointment(c.id)}
+                              className="bg-[#0E5F85] hover:bg-[#0C5071] text-white px-5 py-1 rounded-lg font-bold transition"
+                            >
+                              মিটিং শেষ
+                            </button>
+                          </>
+                        )}
+
+                        {c.status === "Completed" && (
+                          <button
+                            onClick={() =>
+                              navigate("/doctor/create-prescription", {
+                                state: {
+                                  appointment: c,
+                                  doctorId: DOCTOR_ID,
+                                },
+                              })
+                            }
+                            className="bg-[#0E5F85] hover:bg-[#0C5071] text-white px-5 py-1 rounded-lg font-bold transition"
+                          >
+                            প্রেসক্রিপশন দিন
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setSelectedPatient(c)}
+                          className="bg-[#0E5F85] hover:bg-[#0C5071] text-white px-5 py-1 rounded-lg font-bold transition"
+                        >
+                          বিস্তারিত দেখুন
                         </button>
                       </div>
                     </div>
@@ -635,6 +738,38 @@ export default function DoctorDashboard() {
           )}
         </section>
       </main>
+
+      {selectedPatient && (
+        <div
+          className="fixed inset-0 bg-black/45 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          onClick={() => setSelectedPatient(null)}
+        >
+          <div
+            className="w-full max-w-lg bg-[#D9E2E6] rounded-[28px] shadow-2xl border border-white/60 p-6 text-[#0E5F85]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-2xl font-extrabold">রোগীর বিস্তারিত</h3>
+              <button
+                onClick={() => setSelectedPatient(null)}
+                className="text-2xl font-bold hover:text-red-600"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="space-y-2 font-semibold">
+              <p><b>রোগীর নাম:</b> {selectedPatient.patient_name || "—"}</p>
+              <p><b>বয়স:</b> {selectedPatient.age || "—"}</p>
+              <p><b>জেন্ডার:</b> {selectedPatient.gender || "—"}</p>
+              <p><b>ব্লাড গ্রুপ:</b> {selectedPatient.blood_group || "—"}</p>
+              <p><b>ফোন:</b> {selectedPatient.phone || "—"}</p>
+              <p><b>ইমেইল:</b> {selectedPatient.email || "—"}</p>
+              <p><b>লক্ষণ:</b> {selectedPatient.symptoms || "—"}</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <footer className="bg-[#0B3D56] text-white text-center text-sm py-4 px-4">
         © ২০২৫ স্বাস্থ্যসহায় — সব তথ্য কেবল সহায়ক। সঠিক চিকিৎসার জন্য নিবন্ধিত

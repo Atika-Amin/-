@@ -21,6 +21,7 @@ export default function DoctorProfile() {
   const [okMsg, setOkMsg] = useState("");
 
   const [profile, setProfile] = useState(null);
+  const [activities, setActivities] = useState([]);
 
   const [form, setForm] = useState({
     name: "",
@@ -77,6 +78,25 @@ export default function DoctorProfile() {
 
     loadProfile();
 
+
+    async function loadActivities() {
+  try {
+    const r = await fetch(`${API}/api/doctor/activities/${DOCTOR_ID}`, {
+      headers,
+    });
+
+    const j = await r.json();
+
+    if (j?.ok) {
+      setActivities(j.data || []);
+    }
+  } catch (e) {
+    console.log("Doctor activity load failed:", e);
+  }
+}
+
+loadActivities();
+
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
@@ -91,6 +111,8 @@ export default function DoctorProfile() {
       [name]: type === "checkbox" ? (checked ? 1 : 0) : value,
     }));
   };
+
+ 
 
   const authHeaders = {
     "Content-Type": "application/json",
@@ -140,8 +162,7 @@ export default function DoctorProfile() {
       if (!ct.includes("application/json")) {
         const text = await r.text().catch(() => "");
         throw new Error(
-          `HTTP ${r.status} ${r.statusText} — ${
-            text.slice(0, 200) || "non-JSON response"
+          `HTTP ${r.status} ${r.statusText} — ${text.slice(0, 200) || "non-JSON response"
           }`,
         );
       }
@@ -530,8 +551,27 @@ export default function DoctorProfile() {
           <h4 className="text-lg font-bold text-[#0E5F85] mb-3">
             সাম্প্রতিক কার্যকলাপ
           </h4>
-          <div className="text-sm text-[#2C4D5F]">
-            — (API যুক্ত করলে এখানে দেখাবেন)
+          <div className="space-y-3">
+            {activities.length === 0 ? (
+              <div className="text-sm text-[#2C4D5F]">
+                — এখনো কোনো সাম্প্রতিক কার্যকলাপ নেই
+              </div>
+            ) : (
+              activities.map((a) => (
+                <div
+                  key={a.id}
+                  className="rounded-xl bg-white/80 border border-[#C7D7E2] px-4 py-3"
+                >
+                  <div className="font-semibold text-[#0B3D56]">
+                    {a.title}
+                  </div>
+
+                  <div className="text-xs text-[#607584] mt-1">
+                    {a.created_at?.slice?.(0, 16)?.replace("T", " ") || ""}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
