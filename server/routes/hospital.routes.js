@@ -558,10 +558,8 @@ router.get("/hospital/admissions", async (req, res) => {
          hp.id,
          hp.hospital_id,
          hp.patient_user_id,
-         COALESCE(pu.name, hp.name) AS name,
-         COALESCE(pu.phone, hp.phone) AS phone,
-         pu.email,
-         pu.blood_group,
+         COALESCE(pu.name, hp.name)            AS name,
+         pu.phone, pu.email, pu.blood_group,
          hp.ward, hp.bed_no,
          hp.admitted_at, hp.discharged_at, hp.created_at
        FROM hospital_patients hp
@@ -591,19 +589,18 @@ router.post("/hospital/admissions", async (req, res) => {
   try {
     const {
       hospital_id,
-      patient_user_id,
-      assigned_doctor_id,
-      name,
-      phone,
       ward,
       bed_no,
-      reason,
       admitted_at,
+      assigned_doctor_id,
+      reason,
+      patient,
+      emergency_id,
     } = req.body;
 
-    const patientName = name || null;
+    const patientName = patient?.name || null;
 
-    if (!hospital_id || !ward || !bed_no || !name) {
+    if (!hospital_id || !ward || !bed_no || !patientName) {
       return res.status(400).json({
         ok: false,
         error: "hospital_id, patient name, ward and bed_no are required",
@@ -612,25 +609,24 @@ router.post("/hospital/admissions", async (req, res) => {
 
     const [result] = await pool.query(
       `INSERT INTO hospital_patients
-   (
-     hospital_id,
-     patient_user_id,
-     assigned_doctor_id,
-     name,
-     phone,
-     ward,
-     bed_no,
-     reason,
-     admitted_at,
-     created_at
-   )
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), NOW())`,
+       (
+         hospital_id,
+         patient_user_id,
+         assigned_doctor_id,
+         emergency_id,
+         name,
+         ward,
+         bed_no,
+         reason,
+         admitted_at,
+         created_at
+       )
+       VALUES (?, NULL, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), NOW())`,
       [
-        hospital_id,
-        patient_user_id || null,
+        Number(hospital_id),
         assigned_doctor_id || null,
-        name,
-        phone || null,
+        emergency_id || null,
+        patientName,
         ward,
         bed_no,
         reason || null,
@@ -638,14 +634,43 @@ router.post("/hospital/admissions", async (req, res) => {
       ]
     );
 
-    if (!result.insertId) {
-      return res.status(500).json({
-        ok: false,
-        error: "Admission was not saved",
-      });
-    }
+    if (emergency_id) {
+  await pool.query(
+    `
+    UPDATE emergency_cases
+    SET status = 'completed',
+        updated_at = NOW()
+    WHERE id = ?
+    `,
+    [emergency_id]
+  );
 
-    return res.status(201).json({
+  await pool.query(
+    `
+    UPDATE emergency_hospital_alerts
+    SET status = 'completed'
+    WHERE emergency_id = ?
+    `,
+    [emergency_id]
+  );
+
+  await pool.query(
+    `
+    UPDATE hospital_ambulances
+    SET status = 'Available',
+        updated_at = NOW()
+    WHERE id = (
+      SELECT ambulance_id
+      FROM emergency_hospital_alerts
+      WHERE emergency_id = ?
+      LIMIT 1
+    )
+    `,
+    [emergency_id]
+  );
+}
+
+    res.status(201).json({
       ok: true,
       id: result.insertId,
     });
@@ -1775,6 +1800,325 @@ router.delete("/hospital/units/:id", async (req, res) => {
       ok: false,
       error: "Failed to delete unit",
     });
+  }
+});
+
+// GET emergency cases for hospital
+router.get("/hospital/emergencies", async (req, res) => {
+  try {
+    const hospital_id = Number(req.query.hospital_id || 0);
+
+    if (!hospital_id) {
+      return res.status(400).json({ ok: false, error: "hospital_id required" });
+    }
+
+    const [rows] = await pool.query(
+      `
+      SELECT
+        eha.id AS alert_id,
+        eha.status AS alert_status,
+        eha.ambulance_id,
+        ec.id,
+        ec.phone,
+        ec.emergency_type,
+        ec.description,
+        ec.latitude,
+        ec.longitude,
+        ec.severity,
+        ec.status,
+        ec.created_at
+      FROM emergency_hospital_alerts eha
+      JOIN emergency_cases ec
+        ON ec.id = eha.emergency_id
+      WHERE eha.hospital_id = ?
+        AND eha.status IN ('notified', 'accepted', 'ambulance_assigned')
+AND ec.status <> 'completed'
+      ORDER BY ec.created_at DESC
+      `,
+      [hospital_id]
+    );
+
+    res.json({ ok: true, data: rows });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false, error: "Failed to load emergencies" });
+  }
+});
+
+
+// GET emergency detail with media
+router.get("/hospital/emergencies/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const hospital_id = Number(req.query.hospital_id || 0);
+
+    const [[emergency]] = await pool.query(
+      `
+      SELECT
+        eha.id AS alert_id,
+        eha.status AS alert_status,
+        eha.ambulance_id,
+        ec.*
+      FROM emergency_hospital_alerts eha
+      JOIN emergency_cases ec
+        ON ec.id = eha.emergency_id
+      WHERE ec.id = ?
+        AND eha.hospital_id = ?
+      LIMIT 1
+      `,
+      [id, hospital_id]
+    );
+
+    if (!emergency) {
+      return res.status(404).json({ ok: false, error: "Emergency not found" });
+    }
+
+    const [files] = await pool.query(
+      `
+      SELECT id, file_url, file_type, created_at
+      FROM emergency_files
+      WHERE emergency_id = ?
+      ORDER BY created_at ASC
+      `,
+      [id]
+    );
+
+    const [ambulances] = await pool.query(
+      `
+      SELECT id, vehicle_no, tracking_number, driver_name, driver_phone, type, status
+      FROM hospital_ambulances
+      WHERE hospital_id = ?
+        AND status = 'Available'
+      ORDER BY created_at DESC
+      `,
+      [hospital_id]
+    );
+
+    res.json({
+      ok: true,
+      emergency,
+      files,
+      ambulances,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false, error: "Failed to load emergency detail" });
+  }
+});
+
+// PATCH assign ambulance
+router.patch("/hospital/emergencies/:alertId/assign-ambulance", async (req, res) => {
+  const conn = await pool.getConnection();
+
+  try {
+    const alertId = Number(req.params.alertId);
+    const { ambulance_id } = req.body;
+
+    if (!ambulance_id) {
+      conn.release();
+      return res.status(400).json({ ok: false, error: "ambulance_id required" });
+    }
+
+    await conn.beginTransaction();
+
+    const [[alert]] = await conn.query(
+      `
+      SELECT eha.*, ec.patient_user_id
+      FROM emergency_hospital_alerts eha
+      JOIN emergency_cases ec ON ec.id = eha.emergency_id
+      WHERE eha.id = ?
+      LIMIT 1
+      `,
+      [alertId]
+    );
+
+    if (!alert) {
+      await conn.rollback();
+      conn.release();
+      return res.status(404).json({ ok: false, error: "Alert not found" });
+    }
+
+    const [[ambulance]] = await conn.query(
+      `
+      SELECT
+        id,
+        vehicle_no,
+        tracking_number,
+        driver_name,
+        driver_phone,
+        type,
+        status
+      FROM hospital_ambulances
+      WHERE id = ?
+        AND hospital_id = ?
+      LIMIT 1
+      `,
+      [ambulance_id, alert.hospital_id]
+    );
+
+    if (!ambulance || ambulance.status !== "Available") {
+      await conn.rollback();
+      conn.release();
+      return res.status(400).json({
+        ok: false,
+        error: "Ambulance not available",
+      });
+    }
+
+    await conn.query(
+      `
+      UPDATE emergency_hospital_alerts
+      SET status = 'ambulance_assigned',
+          ambulance_id = ?,
+          accepted_at = COALESCE(accepted_at, NOW()),
+          assigned_at = NOW()
+      WHERE id = ?
+      `,
+      [ambulance_id, alertId]
+    );
+
+    await conn.query(
+      `
+      UPDATE emergency_cases
+      SET status = 'ambulance_assigned',
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [alert.emergency_id]
+    );
+
+    await conn.query(
+      `
+      UPDATE hospital_ambulances
+      SET status = 'On Duty',
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [ambulance_id]
+    );
+
+    await conn.query(
+      `
+      INSERT INTO notifications
+      (user_type, user_id, title, body, is_read, created_at)
+      VALUES ('patient', ?, ?, ?, 0, NOW())
+      `,
+      [
+        alert.patient_user_id,
+        "অ্যাম্বুলেন্স পাঠানো হয়েছে",
+        `গাড়ি: ${ambulance.vehicle_no || "—"}
+ড্রাইভার: ${ambulance.driver_name || "—"}
+ফোন: ${ambulance.driver_phone || "—"}`,
+      ]
+    );
+
+    await conn.commit();
+    conn.release();
+
+    global._emitTo?.("patient", Number(alert.patient_user_id), "emergency:update", {
+      emergency_id: alert.emergency_id,
+      status: "ambulance_assigned",
+      ambulance: {
+        id: ambulance.id,
+        vehicle_no: ambulance.vehicle_no,
+        tracking_number: ambulance.tracking_number,
+        driver_name: ambulance.driver_name,
+        driver_phone: ambulance.driver_phone,
+      },
+    });
+
+    return res.json({
+      ok: true,
+      ambulance,
+    });
+  } catch (e) {
+    await conn.rollback();
+    conn.release();
+    console.error(e);
+
+    return res.status(500).json({
+      ok: false,
+      error: "Failed to assign ambulance",
+    });
+  }
+});
+
+router.patch("/hospital/emergencies/:alertId/status", async (req, res) => {
+  try {
+    const alertId = Number(req.params.alertId);
+    const { status } = req.body;
+
+    if (!["accepted", "rejected"].includes(status)) {
+      return res.status(400).json({ ok: false, error: "Invalid status" });
+    }
+
+    const [[alert]] = await pool.query(
+      `
+      SELECT emergency_id
+      FROM emergency_hospital_alerts
+      WHERE id = ?
+      LIMIT 1
+      `,
+      [alertId]
+    );
+
+    if (!alert) {
+      return res.status(404).json({ ok: false, error: "Alert not found" });
+    }
+
+    const emergencyId = alert.emergency_id;
+
+    await pool.query(
+      `
+      UPDATE emergency_hospital_alerts
+      SET status = ?,
+          accepted_at = IF(? = 'accepted', NOW(), accepted_at)
+      WHERE id = ?
+      `,
+      [status, status, alertId]
+    );
+
+    if (status === "accepted") {
+      await pool.query(
+        `
+        UPDATE emergency_cases
+        SET status = 'accepted',
+            updated_at = NOW()
+        WHERE id = ?
+        `,
+        [emergencyId]
+      );
+    }
+
+    if (status === "rejected") {
+      const [[row]] = await pool.query(
+        `
+        SELECT
+          COUNT(*) AS total,
+          SUM(status = 'rejected') AS rejected_count
+        FROM emergency_hospital_alerts
+        WHERE emergency_id = ?
+        `,
+        [emergencyId]
+      );
+
+      if (Number(row.total) > 0 && Number(row.total) === Number(row.rejected_count)) {
+        await pool.query(
+          `
+          UPDATE emergency_cases
+          SET status = 'rejected',
+              updated_at = NOW()
+          WHERE id = ?
+          `,
+          [emergencyId]
+        );
+      }
+    }
+
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false, error: "Failed to update emergency" });
   }
 });
 

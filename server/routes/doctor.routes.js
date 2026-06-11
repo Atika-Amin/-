@@ -1071,7 +1071,7 @@ router.get("/doctor/activities/:doctor_id", async (req, res) => {
     assignedPatients.forEach((p) => {
       activities.push({
         id: `patient-${p.id}`,
-        title: `${p.name} কে Ward ${p.ward || "--"}, Bed ${p.bed_no || "--"}-এ অ্যাসাইন করা হয়েছে`,
+        title: ` Ward ${p.ward || "--"}, Bed ${p.bed_no || "--"}-এ অ্যাসাইন করা হয়েছে`,
         created_at: p.created_at,
       });
     });
